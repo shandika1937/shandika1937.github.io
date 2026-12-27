@@ -9,12 +9,14 @@ const CFG = {
   username: "shanz",
   bio: "Arsip snippet siap pakai buat bot, scraper, dan web. Cari langsung di katalog, lihat versi raw-nya, atau salin ke project kamu.",
   channel: "https://whatsapp.com/channel/0029Vb9A26Y9Gv7RTyhVxL3T",
+  github: "https://github.com/shandika1937",
   base: location.origin,
 };
 const TK = window.ShanzTok;
 const FA = (n, style, extra) => `<i class="${style || "fa-solid"} fa-${n}"${extra ? " " + extra : ""} aria-hidden="true"></i>`;
 const SVG = {
   logo: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"></path></svg>`,
+  drawerCode: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"></path></svg>`,
   file: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path></svg>`,
   user: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c1-4 4-6 8-6s7 2 8 6"></path></svg>`,
   zap: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"></path></svg>`,
@@ -26,6 +28,10 @@ const SVG = {
   sun: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>`,
   moon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>`,
   arrow: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 16L16 8M9 8h7v7"></path></svg>`,
+  dockCode: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"></path></svg>`,
+  dockRequest: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"></path><path d="M14 3v5h5M9 13h6M9 17h4"></path></svg>`,
+  dockOwner: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c1-4 4-6 8-6s7 2 8 6"></path></svg>`,
+  dockAdmin: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"></path></svg>`,
 };
 
 /* ---------- toast ---------- */
@@ -173,17 +179,18 @@ function headerHtml(active) {
       <a class="logo" aria-label="${CFG.brand} Beranda" href="/">
         <span class="sq logo-sq" aria-hidden="true">${SVG.logo}</span><span>${CFG.brand}</span>
       </a>
-      <nav class="tn sl-on" aria-label="Navigasi utama"><i class="nv now" aria-hidden="true"></i><i class="nv hov" aria-hidden="true"></i>${navLinks(active)}</nav>
+      <nav class="tn" aria-label="Navigasi utama"><i class="nv now" aria-hidden="true" style="opacity: 0; width: 0px; height: 0px; transform: translate3d(0px, 0, 0)"></i><i class="nv hov" aria-hidden="true" style="opacity: 0; width: 0px; height: 0px; transform: translate3d(0px, 0, 0)"></i>${navLinks(active)}</nav>
       <div class="hr">
-        <a class="chip coin mg" href="/owner">${SVG.shield}<b>Owner</b></a>
+        <a class="chip coin mg" href="/admin/login">${SVG.shield}<b>Masuk</b></a>
         <button type="button" class="sq theme-btn" aria-label="Ganti tema" title="Ganti tema">${document.documentElement.dataset.theme === "dark" ? SVG.sun : SVG.moon}</button>
         <button type="button" class="sq" id="menu-btn" aria-label="Buka menu" aria-expanded="false" aria-controls="nav-drawer">${SVG.menu}</button>
       </div>
     </div>
     <div id="nav-drawer" class="mw" aria-hidden="true"><div><nav aria-label="Menu navigasi"><small>Navigasi</small>
-      <a class="mi" href="/" tabindex="-1"><span class="sq">${SVG.logo}</span><span><b>Arsip Kode</b><span>cari, filter, preview, dan salin snippet</span></span></a>
+      <a class="mi" href="/" tabindex="-1"><span class="sq">${SVG.drawerCode}</span><span><b>Arsip Kode</b><span>cari, filter, preview, dan salin snippet</span></span></a>
       <a class="mi" href="/request" tabindex="-1"><span class="sq">${SVG.file}</span><span><b>Request Kode</b><span>minta script atau modul baru ke admin</span></span></a>
       <a class="mi" href="/owner" tabindex="-1"><span class="sq">${SVG.user}</span><span><b>Owner</b><span>profil creator &amp; link komunitas</span></span></a>
+      <a class="mi" href="${CFG.github}" target="_blank" rel="noopener noreferrer" tabindex="-1"><span class="sq">${SVG.zap}</span><span><b>GitHub Shanz</b><span>source code &amp; update project</span></span><span class="gap"></span>${SVG.arrow}</a>
       <a class="mi" href="${CFG.channel}" target="_blank" rel="noopener noreferrer" tabindex="-1"><span class="sq">${SVG.wa}</span><span><b>Channel WhatsApp</b><span>kabar &amp; update terbaru</span></span><span class="gap"></span>${SVG.arrow}</a>
     </nav></div></div>
   </div></header>`;
@@ -211,10 +218,16 @@ function footerHtml() {
   </div></footer>`;
 }
 function dockHtml(active) {
-  const items = [["/", "Kode", SVG.logo], ["/request", "Request", SVG.file], ["/owner", "Owner", SVG.user]];
+  const items = [
+    { href: "/", label: "Kode", icon: SVG.dockCode, key: "home" },
+    { href: "/request", label: "Request", icon: SVG.dockRequest, key: "request" },
+    { href: "/owner", label: "Owner", icon: SVG.dockOwner, key: "owner" },
+    { href: "/admin/login", label: "Masuk", icon: SVG.dockAdmin, key: "admin" },
+  ];
+  const idx = items.findIndex((it) => it.key === active);
   return `<nav class="dock" aria-label="Navigasi bawah"><div class="dock-in" style="--n:${items.length}">
-    <span class="dock-ind" aria-hidden="true" style="transform:translateX(0%);opacity:1"></span>
-    ${items.map(([href, label, ic], i) => `<a href="${href}"${i === 0 && active === "home" ? ' aria-current="page"' : ""}>${ic}<span>${label}</span></a>`).join("")}
+    <span class="dock-ind" aria-hidden="true" style="transform:translateX(${100 * Math.max(idx, 0)}%);opacity:${idx < 0 ? 0 : 1}"></span>
+    ${items.map((it, i) => `<a href="${it.href}"${i === idx ? ' aria-current="page"' : ""}>${it.icon}<span>${it.label}</span></a>`).join("")}
   </div></nav>`;
 }
 
@@ -223,38 +236,77 @@ function mount(active, inner, extra) {
   $("#app").innerHTML = `<div class="app-shell"><a href="#main-content" class="skip-link">Langsung ke konten utama</a>
     ${headerHtml(active)}<main id="main-content" class="${mcls}">${inner}</main>${footerHtml()}</div>${dockHtml(active)}`;
   const tb = $(".theme-btn"); if (tb) tb.addEventListener("click", () => toggleTheme(tb));
-  const mb = $("#menu-btn"), mw = $("#nav-drawer");
-  if (mb && mw) mb.addEventListener("click", () => {
-    const open = mw.classList.toggle("open");
-    mw.setAttribute("aria-hidden", String(!open)); mb.setAttribute("aria-expanded", String(open));
-    mb.innerHTML = open ? SVG.x : SVG.menu;
-    $$(".mi", mw).forEach((a) => a.tabIndex = open ? 0 : -1);
-  });
   pointerEffects();
   initNav();
 }
 
+let navCleanup = null;
 function initNav() {
-  const nav = $(".tn");
-  if (!nav) return;
-  const now = nav.querySelector(".nv.now"), hov = nav.querySelector(".nv.hov");
-  const pos = (el) => ({ x: el.offsetLeft, w: el.offsetWidth, h: el.offsetHeight });
-  const setActive = () => {
-    const a = nav.querySelector('a[aria-current="page"]');
-    if (!a || !now) return;
-    const p = pos(a);
-    now.style.opacity = "1"; now.style.width = p.w + "px"; now.style.height = p.h + "px"; now.style.transform = `translate3d(${p.x}px,0,0)`;
-  };
-  setActive();
-  window.addEventListener("resize", setActive);
-  nav.querySelectorAll("a.mg").forEach((a) => {
-    a.addEventListener("pointerenter", () => {
-      if (!hov || a.getAttribute("aria-current") === "page") { if (hov) hov.style.opacity = "0"; return; }
-      const p = pos(a);
-      hov.style.opacity = "1"; hov.style.width = p.w + "px"; hov.style.height = p.h + "px"; hov.style.transform = `translate3d(${p.x}px,0,0)`;
+  if (navCleanup) { navCleanup(); navCleanup = null; }
+  const nav = $(".tn"), header = $(".hd");
+  const mb = $("#menu-btn"), mw = $("#nav-drawer");
+  const cleanups = [];
+  if (nav) {
+    const now = nav.querySelector(".nv.now"), hov = nav.querySelector(".nv.hov");
+    const setActive = () => {
+      const a = nav.querySelector('a[aria-current="page"]');
+      if (!a) {
+        nav.classList.remove("sl-on");
+        if (now) { now.style.opacity = "0"; now.style.width = "0px"; now.style.height = "0px"; now.style.transform = "translate3d(0px, 0, 0)"; }
+        return;
+      }
+      nav.classList.add("sl-on");
+      if (now) {
+        now.style.opacity = "1";
+        now.style.width = a.offsetWidth + "px";
+        now.style.height = a.offsetHeight + "px";
+        now.style.transform = `translate3d(${a.offsetLeft}px, 0, 0)`;
+      }
+    };
+    const setHover = (a) => {
+      if (!hov) return;
+      if (!a) { hov.style.opacity = "0"; return; }
+      hov.style.opacity = "1";
+      hov.style.width = a.offsetWidth + "px";
+      hov.style.height = a.offsetHeight + "px";
+      hov.style.transform = `translate3d(${a.offsetLeft}px, 0, 0)`;
+    };
+    setActive();
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => { if (nav.isConnected) setActive(); });
+    }
+    window.addEventListener("resize", setActive);
+    cleanups.push(() => window.removeEventListener("resize", setActive));
+    nav.querySelectorAll("a.mg").forEach((a) => {
+      a.addEventListener("pointerenter", () => {
+        if (a.getAttribute("aria-current") === "page") { if (hov) hov.style.opacity = "0"; return; }
+        setHover(a);
+      });
     });
-  });
-  nav.addEventListener("pointerleave", () => { if (hov) hov.style.opacity = "0"; });
+    nav.addEventListener("pointerleave", () => { if (hov) hov.style.opacity = "0"; });
+  }
+  if (mb && mw && header) {
+    const setOpen = (open) => {
+      mw.classList.toggle("open", open);
+      mw.setAttribute("aria-hidden", String(!open));
+      mb.setAttribute("aria-expanded", String(open));
+      mb.setAttribute("aria-label", open ? "Tutup menu" : "Buka menu");
+      mb.innerHTML = open ? SVG.x : SVG.menu;
+      $$(".mi", mw).forEach((a) => { a.tabIndex = open ? 0 : -1; });
+    };
+    mb.addEventListener("click", () => setOpen(!mw.classList.contains("open")));
+    $$(".mi", mw).forEach((a) => a.addEventListener("click", () => setOpen(false)));
+    const onKey = (e) => {
+      if (e.key === "Escape" && mw.classList.contains("open")) { setOpen(false); mb.focus(); }
+    };
+    const onDown = (e) => {
+      if (mw.classList.contains("open") && !header.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onDown);
+    cleanups.push(() => { document.removeEventListener("keydown", onKey); document.removeEventListener("mousedown", onDown); });
+  }
+  navCleanup = () => cleanups.forEach((fn) => fn());
 }
 
 /* efek global ditangani assets/fx.js */
@@ -623,6 +675,18 @@ async function pageOwner() {
   pointerEffects();
 }
 
+/* ---------- page: admin login (stub) ---------- */
+function pageAdminLogin() {
+  document.title = "Masuk Admin — " + CFG.brand;
+  const inner = `<div class="container"><div class="page-enter"><div style="max-width:460px;margin:40px auto;padding:28px;border:1px solid var(--c-line);border-radius:18px;background:var(--c-paper);text-align:center">
+    <span class="sq" style="width:52px;height:52px;margin:0 auto 14px;display:grid">${SVG.shield}</span>
+    <h2 style="font-size:var(--font-size-h2);margin-bottom:6px">Masuk Admin</h2>
+    <p class="sub" style="margin-bottom:18px">Panel admin belum tersedia di arsip ini. Kalau butuh sesuatu, join channel WhatsApp aja ya.</p>
+    <a href="${CFG.channel}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="width:auto;display:inline-flex">${FA("whatsapp", "fa-brands")} Join Channel WhatsApp</a>
+  </div></div></div>`;
+  mount("admin", inner);
+}
+
 /* ---------- raw page ---------- */
 async function pageRaw(slug) {
   let all;
@@ -644,8 +708,9 @@ function route() {
   if (codeMatch) return pageDetail(decodeURIComponent(codeMatch[1]));
   if (path === "request") return pageRequest();
   if (path === "owner") return pageOwner();
+  if (path === "admin/login" || path === "admin") return pageAdminLogin();
   if (path === "" || path === "index.html") return pageHome();
-  mount("home", `<div class="container"><div class="empty-state" style="margin-top:40px"><h3>Halamannya tidak ada</h3><p>Tautannya mungkin keliru.</p><p style="margin-top:14px"><a class="btn btn-sm" href="/">Kembali ke katalog</a></p></div></div>`);
+  mount(null, `<div class="container"><div class="empty-state" style="margin-top:40px"><h3>Halamannya tidak ada</h3><p>Tautannya mungkin keliru.</p><p style="margin-top:14px"><a class="btn btn-sm" href="/">Kembali ke katalog</a></p></div></div>`);
 }
 
 initTheme();
