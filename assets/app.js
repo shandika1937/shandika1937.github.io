@@ -34,6 +34,19 @@ const SVG = {
   dockAdmin: `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"></path></svg>`,
 };
 
+const MQ_PAUSE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"></path></svg>`;
+const MQ_PLAY = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>`;
+const CLEAR_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>`;
+const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let pageCleanups = [];
+function addCleanup(fn) { if (typeof fn === "function") pageCleanups.push(fn); }
+function cleanupPage() {
+  const list = pageCleanups;
+  pageCleanups = [];
+  for (const fn of list) { try { fn(); } catch (e) {} }
+}
+
 /* ---------- toast ---------- */
 function toast(msg, type) {
   const c = $("#toast-container") || (() => { const d = document.createElement("div"); d.id = "toast-container"; document.body.appendChild(d); return d; })();
@@ -52,13 +65,18 @@ function initTheme() {
   let saved = null;
   try { saved = localStorage.getItem("shanzcodetheme"); } catch (e) {}
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  document.documentElement.dataset.theme = saved || (prefersDark ? "dark" : "light");
+  const theme = saved || (prefersDark ? "dark" : "light");
+  document.documentElement.dataset.theme = theme;
+  let tc = $('meta[name="theme-color"]');
+  if (!tc) { tc = document.createElement("meta"); tc.name = "theme-color"; document.head.appendChild(tc); }
+  tc.setAttribute("content", theme === "dark" ? "#0b0b0c" : "#ffffff");
 }
 function toggleTheme(btn) {
   const cur = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
   const next = cur === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem("shanzcodetheme", next); } catch (e) {}
+  $$('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", next === "dark" ? "#0b0b0c" : "#ffffff"));
   btn.innerHTML = next === "dark" ? SVG.sun : SVG.moon;
   btn.setAttribute("aria-label", next === "dark" ? "Pakai tema terang" : "Pakai tema gelap");
   if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches && btn.animate) {
@@ -111,15 +129,30 @@ function tokHtml(spans) {
   return spans.map((s) => s.t === "plain" ? esc(s.v) : `<span class="tk tk-${s.t}">${esc(s.v)}</span>`).join("");
 }
 
-/* thumbnail flat (12 baris) */
+/* thumbnail flat (18 baris, terkunci dapat preview palsu) */
 function flatThumb(s, lines) {
-  const ln = lines || 12;
-  const rows = hlLines(s.code, s.language, ln);
-  const langShort = langLabel(s).replace("JavaScript", "JS").replace("TypeScript", "TS").slice(0, 6);
+  const ln = lines || 18;
+  const locked = !s.code;
+  const lang = TK.detectLang(s.language, s.code || "");
+  const meta = TK.langs[lang] || TK.langs.plain;
+  const fileName = fileOf(s);
+  const totalLines = locked ? 0 : (s.lineCount || String(s.code || "").replace(/\r\n?/g, "\n").split("\n").length);
+  let rows;
+  if (locked) {
+    rows = [
+      [{ t: "comment", v: "// kode ini dikunci pakai password" }],
+      [{ t: "keyword", v: "const" }, { t: "plain", v: " " }, { t: "variable", v: "access" }, { t: "plain", v: " " }, { t: "operator", v: "=" }, { t: "plain", v: " " }, { t: "string", v: '"protected"' }, { t: "punct", v: ";" }],
+      [{ t: "comment", v: "// buka halaman detail untuk membuka isi script" }],
+    ];
+  } else {
+    rows = hlLines(s.code || "", lang, ln);
+    if (!rows.length) rows = [[{ t: "comment", v: "// belum ada isi kode" }]];
+  }
+  const headMeta = locked ? "LOCKED" : (totalLines > 0 ? `${totalLines} baris · ${meta.ext.toUpperCase()}` : meta.ext.toUpperCase());
   const body = rows.map((sp, i) =>
     `<div class="th-line"><span class="th-ln">${i + 1}</span><span class="th-tx">${sp.length ? tokHtml(sp) : "&#8203;"}</span></div>`).join("");
-  return `<div class="th-flat" data-lang="${esc(s.language)}" aria-hidden="true">
-    <div class="th-flat-head"><span class="th-flat-file">${esc(fileOf(s))}</span><span class="th-flat-lang">${rows.length} baris · ${esc(langShort)}</span></div>
+  return `<div class="th-flat" data-lang="${esc(lang)}" aria-hidden="true">
+    <div class="th-flat-head"><span class="th-flat-file">${esc(fileName)}</span><span class="th-flat-lang">${esc(headMeta)}</span></div>
     <div class="th-flat-body">${body}</div></div>`;
 }
 
@@ -231,21 +264,66 @@ function dockHtml(active) {
   </div></nav>`;
 }
 
-function mount(active, inner, extra) {
-  const mcls = "main-area content-wrapper" + (extra === "home" ? " is-home" : "");
-  $("#app").innerHTML = `<div class="app-shell"><a href="#main-content" class="skip-link">Langsung ke konten utama</a>
+let shellReady = false;
+let navUpdateActive = null;
+let closeDrawerFn = null;
+
+function ensureShell(active, mcls, inner) {
+  const app = $("#app");
+  app.innerHTML = `<div class="app-shell"><a href="#main-content" class="skip-link">Langsung ke konten utama</a>
     ${headerHtml(active)}<main id="main-content" class="${mcls}">${inner}</main>${footerHtml()}</div>${dockHtml(active)}`;
   const tb = $(".theme-btn"); if (tb) tb.addEventListener("click", () => toggleTheme(tb));
-  pointerEffects();
   initNav();
+  shellReady = true;
 }
 
-let navCleanup = null;
+function updateShell(active) {
+  const nav = $(".tn");
+  if (nav) {
+    const navActiveHref = active === "home" ? "/" : active === "request" ? "/request" : active === "owner" ? "/owner" : null;
+    $$("a.mg", nav).forEach((a) => {
+      if (navActiveHref && a.getAttribute("href") === navActiveHref) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    });
+    const hov = $(".nv.hov", nav); if (hov) hov.style.opacity = "0";
+    if (navUpdateActive) navUpdateActive();
+  }
+  const dock = $(".dock");
+  if (dock) {
+    const map = { home: "/", request: "/request", owner: "/owner", admin: "/admin/login" };
+    const links = $$("a", dock);
+    let idx = -1;
+    links.forEach((a, i) => {
+      const cur = active && a.getAttribute("href") === map[active];
+      if (cur) { a.setAttribute("aria-current", "page"); idx = i; }
+      else a.removeAttribute("aria-current");
+    });
+    const ind = $(".dock-ind", dock);
+    if (ind) {
+      ind.style.transform = `translateX(${100 * Math.max(idx, 0)}%)`;
+      ind.style.opacity = idx < 0 ? "0" : "1";
+    }
+  }
+}
+
+function mount(active, inner, extra) {
+  const mcls = "main-area content-wrapper" + (extra === "home" ? " is-home" : "");
+  if (!shellReady) {
+    ensureShell(active, mcls, inner);
+  } else {
+    updateShell(active);
+    const main = $("#main-content");
+    if (main) {
+      main.className = mcls;
+      main.innerHTML = inner;
+    }
+  }
+  if (closeDrawerFn) closeDrawerFn();
+}
+
 function initNav() {
-  if (navCleanup) { navCleanup(); navCleanup = null; }
   const nav = $(".tn"), header = $(".hd");
   const mb = $("#menu-btn"), mw = $("#nav-drawer");
-  const cleanups = [];
   if (nav) {
     const now = nav.querySelector(".nv.now"), hov = nav.querySelector(".nv.hov");
     const setActive = () => {
@@ -271,12 +349,14 @@ function initNav() {
       hov.style.height = a.offsetHeight + "px";
       hov.style.transform = `translate3d(${a.offsetLeft}px, 0, 0)`;
     };
-    setActive();
-    if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(() => { if (nav.isConnected) setActive(); });
-    }
+    navUpdateActive = () => {
+      setActive();
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => { if (nav.isConnected) setActive(); });
+      }
+    };
+    navUpdateActive();
     window.addEventListener("resize", setActive);
-    cleanups.push(() => window.removeEventListener("resize", setActive));
     nav.querySelectorAll("a.mg").forEach((a) => {
       a.addEventListener("pointerenter", () => {
         if (a.getAttribute("aria-current") === "page") { if (hov) hov.style.opacity = "0"; return; }
@@ -294,6 +374,7 @@ function initNav() {
       mb.innerHTML = open ? SVG.x : SVG.menu;
       $$(".mi", mw).forEach((a) => { a.tabIndex = open ? 0 : -1; });
     };
+    closeDrawerFn = () => { if (mw.classList.contains("open")) setOpen(false); };
     mb.addEventListener("click", () => setOpen(!mw.classList.contains("open")));
     $$(".mi", mw).forEach((a) => a.addEventListener("click", () => setOpen(false)));
     const onKey = (e) => {
@@ -304,26 +385,29 @@ function initNav() {
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("mousedown", onDown);
-    cleanups.push(() => { document.removeEventListener("keydown", onKey); document.removeEventListener("mousedown", onDown); });
   }
-  navCleanup = () => cleanups.forEach((fn) => fn());
 }
 
 /* efek global ditangani assets/fx.js */
 function pointerEffects() {}
 
 /* ---------- preview modal ---------- */
+let activePreview = null;
 function openPreview(s) {
+  if (!s || activePreview) return;
   const prev = document.createElement("div");
   prev.className = "preview-backdrop";
   prev.setAttribute("role", "dialog"); prev.setAttribute("aria-modal", "true"); prev.setAttribute("aria-label", "Preview " + s.title);
-  const locked = s.locked;
+  const locked = !!s.locked && !s.code;
+  const thumb = String(s.thumbnail || "").trim();
+  const hasThumb = thumb && (thumb.startsWith("/") && !thumb.startsWith("//") || /^https?:\/\//i.test(thumb));
   prev.innerHTML = `<div class="preview-sheet">
     <div class="preview-head"><div class="preview-head-main">
       <div class="preview-badges"><span class="category-badge">${FA("folder-open")}${esc(s.category || "general")}</span><span class="lang-badge">${esc(s.language || "code")}</span></div>
       <h2 class="preview-title">${esc(s.title)}</h2></div>
       <button type="button" class="preview-close" aria-label="Tutup preview">${FA("xmark")}</button></div>
     <div class="preview-body">
+      ${hasThumb ? `<div class="detail-thumb" style="margin-bottom:12px"><img src="${esc(thumb)}" alt="Thumbnail ${esc(s.title)}" loading="lazy"></div>` : ""}
       ${s.description ? `<p class="preview-desc">${esc(s.description)}</p>` : ""}
       <div class="preview-meta"><div style="display:flex;align-items:center;gap:6px;min-width:0">${avatarHtml(s.authorName, 22, s.authorAvatar)}<span class="preview-author">${esc(s.authorName || CFG.owner)}</span></div>
         <span>${FA("eye", "fa-regular", 'style="margin-right:4px"')}${fmtNum(s.views)} views</span></div>
@@ -332,31 +416,96 @@ function openPreview(s) {
       ${(s.tags || []).length ? `<div class="tags-row" style="margin-top:12px">${s.tags.map((t) => `<span class="tag-pill">#${esc(t)}</span>`).join("")}</div>` : ""}
     </div>
     <div class="preview-actions">
-      <button type="button" class="btn btn-secondary btn-sm" data-pc><span class="ic-swap" data-on="false">${FA("copy")}${FA("check")}</span>Salin</button>
-      <a class="btn btn-outline btn-sm" href="/code/${encodeURIComponent(s.slug)}/raw" target="_blank" rel="noopener noreferrer">Raw</a>
-      <a class="btn btn-primary btn-sm" href="/code/${encodeURIComponent(s.slug)}">Buka halaman</a>
-      <button type="button" class="btn btn-outline btn-sm" data-px>Tutup</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-pc><span class="ic-swap" data-on="false">${FA("copy")}${FA("check")}</span><span data-pc-label>Salin Kode</span></button>
+      <a class="btn btn-primary btn-sm" href="/code/${encodeURIComponent(s.slug)}" data-open>${FA("arrow-up-right-from-square")}<span>Buka lengkap</span></a>
+      <button type="button" class="btn btn-sm btn-cancel" data-px>Tutup</button>
     </div></div>`;
+  const previousFocus = document.activeElement;
+  const prevOverflow = document.body.style.overflow;
   document.body.appendChild(prev);
   document.body.style.overflow = "hidden";
-  const close = () => { prev.remove(); document.body.style.overflow = ""; };
-  prev.addEventListener("mousedown", (e) => { if (e.target === prev) close(); });
-  prev.querySelector(".preview-close").addEventListener("click", close);
-  prev.querySelector("[data-px]").addEventListener("click", close);
-  document.addEventListener("keydown", function onk(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", onk); } });
+
+  let closing = false, timer = null, copyTimer = null;
+  const sw = prev.querySelector("[data-pc] .ic-swap");
+  const pcLabel = prev.querySelector("[data-pc-label]");
+  const setCopied = (v) => {
+    if (sw) sw.dataset.on = String(v);
+    if (pcLabel) pcLabel.textContent = v ? "Tersalin!" : "Salin Kode";
+  };
+  const teardown = (restoreFocus) => {
+    if (timer) clearTimeout(timer);
+    if (copyTimer) clearTimeout(copyTimer);
+    window.removeEventListener("keydown", onKey);
+    prev.remove();
+    document.body.style.overflow = prevOverflow;
+    if (activePreview && activePreview.root === prev) activePreview = null;
+    if (restoreFocus && previousFocus && previousFocus.focus && document.contains(previousFocus)) {
+      try { previousFocus.focus(); } catch (e) {}
+    }
+  };
+  const close = (immediate) => {
+    if (closing) return;
+    closing = true;
+    if (immediate) { teardown(false); return; }
+    prev.classList.add("is-closing");
+    timer = setTimeout(() => teardown(true), 260);
+  };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  window.addEventListener("keydown", onKey);
+  activePreview = { root: prev, close, removeNow: () => { if (closing && !prev.isConnected) return; closing = true; teardown(false); } };
+
+  prev.addEventListener("click", (e) => { if (e.target === prev) close(); });
+  const closeBtn = prev.querySelector(".preview-close");
+  closeBtn.addEventListener("click", () => close());
+  prev.querySelector("[data-px]").addEventListener("click", () => close());
+  if (hasThumb) {
+    const img = prev.querySelector(".detail-thumb img");
+    if (img) img.addEventListener("error", () => { const p = img.parentElement; if (p) p.style.display = "none"; });
+  }
   const vs = prev.querySelector("[data-vs-root]");
   if (vs) bindViewer(vs, locked ? "" : (s.code || ""), fileOf(s));
   prev.querySelector("[data-pc]").addEventListener("click", () => {
     if (locked) { toast("Kode ini dikunci, buka halamannya dulu", "info"); return; }
     copyText(s.code || "", "Kode udah disalin!");
+    setCopied(true);
+    if (copyTimer) clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => setCopied(false), 2000);
   });
+  try { closeBtn.focus(); } catch (e) {}
 }
 
 /* ---------- card ---------- */
+function flashCopy(btn, ms) {
+  if (!btn) return;
+  btn.dataset.on = "true";
+  const sw = btn.querySelector(".ic-swap"); if (sw) sw.dataset.on = "true";
+  btn.setAttribute("aria-label", "Kode tersalin");
+  clearTimeout(btn._copyT);
+  btn._copyT = setTimeout(() => {
+    btn.dataset.on = "false";
+    if (sw) sw.dataset.on = "false";
+    btn.setAttribute("aria-label", "Salin kode");
+  }, ms || 1800);
+}
+function bindPreviewCopy(scope, all) {
+  $$("[data-preview]", scope).forEach((b) => b.onclick = () => {
+    if (activePreview) return;
+    const s = all.find((x) => x.slug === b.dataset.preview);
+    if (s) openPreview(s);
+  });
+  $$("[data-copy]", scope).forEach((b) => b.onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const s = all.find((x) => x.slug === b.dataset.copy);
+    if (!s) return;
+    if (s.locked && !s.code) { toast("Kode ini dikunci, buka halamannya dulu", "info"); return; }
+    copyText(s.code || "", "Kode udah disalin!");
+    flashCopy(b, 1800);
+  });
+}
 function cardHtml(s, onTag) {
   const lines = s.lineCount || (s.code || "").replace(/\r\n?/g, "\n").split("\n").length;
   return `<article class="snippet-card tl">
-    <a class="snippet-thumb" aria-label="Buka detail ${esc(s.title)}" href="/code/${encodeURIComponent(s.slug)}">${flatThumb(s, 12)}</a>
+    <a class="snippet-thumb" aria-label="Buka detail ${esc(s.title)}" href="/code/${encodeURIComponent(s.slug)}">${flatThumb(s)}</a>
     <div class="sc-body">
       <div class="badges-row"><span class="st">${esc(s.category || "general")}</span><span class="st out">${esc(s.language || "javascript")}</span>${s.locked ? `<span class="st pro" title="Dikunci pakai password">Kunci</span>` : ""}</div>
       <h3><a href="/code/${encodeURIComponent(s.slug)}">${esc(s.title)}</a></h3>
@@ -370,7 +519,7 @@ function cardHtml(s, onTag) {
         <button type="button" class="btn btn-outline btn-sm" data-preview="${esc(s.slug)}" title="Intip cepat tanpa pindah halaman">Preview</button>
         <a href="/code/${encodeURIComponent(s.slug)}/raw" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm raw-btn" title="Buka versi teks mentah (raw)">Raw</a>
         <a class="btn btn-primary btn-sm" title="Buka halaman lengkapnya" href="/code/${encodeURIComponent(s.slug)}">Buka</a>
-        <button type="button" class="btn btn-outline btn-sm morph copy-ib" data-copy="${esc(s.slug)}" data-on="false" title="Salin kode" aria-label="Salin kode"><span class="ic-swap" data-on="false" aria-hidden="true">${FA("copy")}${FA("check")}</span></button>
+        <button type="button" class="btn btn-outline btn-sm morph copy-ib" data-copy="${esc(s.slug)}" data-on="false" title="${s.locked && !s.code ? "Terkunci" : "Salin kode"}" aria-label="Salin kode"><span class="ic-swap" data-on="false" aria-hidden="true">${FA("copy")}${FA("check")}</span></button>
       </div>
     </div></article>`;
 }
@@ -386,7 +535,7 @@ function listRowHtml(s) {
       <button type="button" class="btn btn-outline btn-sm" data-preview="${esc(s.slug)}">Preview</button>
       <a href="/code/${encodeURIComponent(s.slug)}/raw" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Raw</a>
       <a href="/code/${encodeURIComponent(s.slug)}" class="btn btn-primary btn-sm">Buka</a>
-      <button type="button" class="btn btn-outline btn-sm morph copy-ib" data-copy="${esc(s.slug)}" data-on="false" aria-label="Salin kode">${FA("copy")}</button>
+      <button type="button" class="btn btn-outline btn-sm morph copy-ib" data-copy="${esc(s.slug)}" data-on="false" title="${s.locked && !s.code ? "Terkunci" : "Salin kode"}" aria-label="Salin kode"><span class="ic-swap" data-on="false" aria-hidden="true">${FA("copy")}${FA("check")}</span></button>
     </div></article>`;
 }
 
@@ -404,20 +553,116 @@ async function loadCodes() {
   return CODES;
 }
 
+/* ---------- home effects ---------- */
+function runCountUp(el, target) {
+  const value = Number(target) || 0;
+  if (reduceMotion()) { el.textContent = fmtNum(value); return; }
+  let raf = 0;
+  const start = performance.now();
+  const tick = (now) => {
+    const p = Math.min(1, (now - start) / 820);
+    el.textContent = fmtNum(Math.round(value * (1 - Math.pow(1 - p, 4))));
+    if (p < 1) raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  addCleanup(() => cancelAnimationFrame(raf));
+}
+function initHeroFx() {
+  if (reduceMotion()) return;
+  const hero = $(".code-hero"), fx = hero && $(".fx", hero);
+  if (!hero || !fx) return;
+  const els = $$("i", fx); if (!els.length) return;
+  let tx = 0, ty = 0, sx = 0, sy = 0, raf = 0;
+  const onMove = (e) => {
+    const r = hero.getBoundingClientRect();
+    tx = Math.max(-1, Math.min(1, (e.clientX - r.left) / (r.width || 1) * 2 - 1));
+    ty = Math.max(-1, Math.min(1, (e.clientY - r.top) / (r.height || 1) * 2 - 1));
+  };
+  window.addEventListener("mousemove", onMove, { passive: true });
+  const loop = () => {
+    sx += (tx - sx) * .08; sy += (ty - sy) * .08;
+    const scroll = Math.min(window.scrollY, 900);
+    for (const el of els) {
+      const d = parseFloat(el.dataset.d || "0.05");
+      el.style.transform = `translate3d(${(sx * d * 520).toFixed(1)}px,${(sy * d * 520 - scroll * d * 2.4).toFixed(1)}px,0)`;
+    }
+    raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+  addCleanup(() => { cancelAnimationFrame(raf); window.removeEventListener("mousemove", onMove); });
+}
+function initMarquee() {
+  const wrap = $(".mq"), mqt = $(".mqt"), btn = $(".mq-toggle");
+  if (!wrap || !mqt || !btn) return;
+  let paused = false, offset = 0, lastScroll = window.scrollY, vel = 0, raf = 0;
+  const renderBtn = () => {
+    wrap.classList.toggle("is-paused", paused);
+    btn.setAttribute("aria-pressed", String(paused));
+    btn.setAttribute("aria-label", paused ? "Putar ticker kategori" : "Jeda ticker kategori");
+    btn.title = paused ? "Putar" : "Jeda";
+    btn.innerHTML = paused ? MQ_PLAY : MQ_PAUSE;
+  };
+  renderBtn();
+  btn.addEventListener("click", () => { paused = !paused; renderBtn(); });
+  if (reduceMotion()) return;
+  const loop = () => {
+    const half = mqt.scrollWidth / 2;
+    const sy = window.scrollY;
+    const dv = sy - lastScroll; lastScroll = sy;
+    vel += (dv - vel) * .1;
+    if (!paused && half > 0) {
+      offset -= .55 + .32 * vel;
+      offset = ((offset % half) + half) % half - half;
+      mqt.style.transform = `translate3d(${offset.toFixed(1)}px,0,0)`;
+    }
+    raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+  addCleanup(() => cancelAnimationFrame(raf));
+}
+
 /* ---------- page: home ---------- */
-async function pageHome() {
+async function pageHome(token) {
   document.title = CFG.brand + " — Arsip Kode";
   let all;
   try { all = await loadCodes(); } catch (e) {
-    mount("home", `<div class="wrap"><div class="empty-state"><h3>Gagal memuat arsip</h3><p>${esc(e.message)}</p></div></div>`);
+    if (token !== routeToken) return;
+    mount("home", `<div class="wrap"><div class="empty-state"><h3>Gagal memuat arsip</h3><p>${esc(e.message)}</p></div></div>`, "home");
     return;
   }
+  if (token !== routeToken) return;
   const cats = [...new Set(all.map((s) => s.category))];
-  const langs = [...new Set(all.map((s) => s.language))];
+  const langsAll = [...new Set(all.map((s) => s.language))];
   const totalViews = all.reduce((a, s) => a + Number(s.views || 0), 0);
   const latest = all.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
-  const langStats = langs.map((l) => ({ lang: l, count: all.filter((s) => s.language === l).length })).sort((a, b) => b.count - a.count);
-  const tags = [...new Set(all.flatMap((s) => s.tags || []))].slice(0, 24);
+  const totalCount = all.length || 1;
+  const langStats = langsAll.map((l) => ({ lang: l, count: all.filter((s) => s.language === l).length }))
+    .sort((a, b) => b.count - a.count).slice(0, 6)
+    .map((x) => ({ ...x, pct: Math.max(2, Math.round(100 * x.count / totalCount)) }));
+  const langs = langStats.map((x) => x.lang);
+  const tagCount = new Map();
+  for (const s of all) for (const t of (s.tags || [])) {
+    const k = String(t).trim().toLowerCase();
+    if (k) tagCount.set(k, (tagCount.get(k) || 0) + 1);
+  }
+  const topTags = [...tagCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => "#" + t);
+  const ticker = []; const seenTicker = new Set();
+  for (const x of [...cats.slice(0, 6), ...topTags]) {
+    const raw = String(x).trim(), u = raw.toUpperCase();
+    if (raw && !seenTicker.has(u)) { seenTicker.add(u); ticker.push(raw); }
+  }
+  if (!ticker.length) ticker.push("SCRAPER", "BOT", "TOOLS", "JAVASCRIPT", "PYTHON", "#SCRIPT");
+  const tickerGroups = [0, 1].map(() => `<div class="mqt-group">${ticker.map((t) => `<span>${esc(t)}<i></i></span>`).join("")}</div>`).join("");
+
+  const qp = new URLSearchParams(location.search);
+  const qRaw = String(qp.get("q") || qp.get("tag") || "").trim();
+  const state = { cat: "Semua", lang: "all", access: "all", sort: "new", view: "grid", q: qRaw.toLowerCase(), shown: 12 };
+  const catParam = qp.get("cat");
+  if (catParam) { const f = cats.find((c) => String(c).toLowerCase() === catParam.toLowerCase()); if (f) state.cat = f; }
+  const langParam = (qp.get("lang") || "").toLowerCase();
+  if (langParam === "all" || langs.includes(langParam)) state.lang = langParam;
+  const isFiltered = () => !!(state.q.trim() || state.cat !== "Semua" || state.lang !== "all" || state.access !== "all");
+  const catOn = (c) => state.cat !== "Semua" && String(state.cat).toLowerCase() === String(c).toLowerCase();
 
   const inner = `<div class="page-enter"><div class="home-izz">
     <div class="wrap">
@@ -425,49 +670,47 @@ async function pageHome() {
         <div class="fx" aria-hidden="true"><i data-d=".04" class="fx-a"><b></b></i><i data-d=".07" class="fx-b"><b></b></i><i data-d=".05" class="fx-c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"></path></svg></i><i data-d=".03" class="fx-d"><b></b></i></div>
         <div class="code-hero-grid">
           <div class="code-hero-l">
-            <span class="pill-izz"><span class="dot-izz" aria-hidden="true"></span><span>kumpulan kode · ${all.length} script</span></span>
+            <span class="pill-izz"><span class="dot-izz" aria-hidden="true"></span><span>kumpulan kode · ${fmtNum(all.length)} script</span></span>
             <h1 class="d" aria-label="Arsip kode. Baca, salin, langsung jalan.">
               <span class="ch" aria-hidden="true"><b style="--i:0">A</b><b style="--i:1">R</b><b style="--i:2">S</b><b style="--i:3">I</b><b style="--i:4">P</b></span><span> </span><span class="ch" aria-hidden="true"><b style="--i:5">K</b><b style="--i:6">O</b><b style="--i:7">D</b><b style="--i:8">E</b><b style="--i:9">.</b></span><br>
               <span class="hl hl-reveal"><span class="ch" aria-hidden="true"><b style="--i:11">B</b><b style="--i:12">A</b><b style="--i:13">C</b><b style="--i:14">A</b><b style="--i:15">,</b></span><span> </span><span class="ch" aria-hidden="true"><b style="--i:16">S</b><b style="--i:17">A</b><b style="--i:18">L</b><b style="--i:19">I</b><b style="--i:20">N</b><b style="--i:21">,</b></span></span><br>
               <span class="hl hl-reveal hl-delay"><span class="ch" aria-hidden="true"><b style="--i:23">L</b><b style="--i:24">A</b><b style="--i:25">N</b><b style="--i:26">G</b><b style="--i:27">S</b><b style="--i:28">U</b><b style="--i:29">N</b><b style="--i:30">G</b></span><span> </span><span class="ch" aria-hidden="true"><b style="--i:31">J</b><b style="--i:32">A</b><b style="--i:33">L</b><b style="--i:34">A</b><b style="--i:35">N</b><b style="--i:36">.</b></span></span>
             </h1>
             <p class="hero-lead">kumpulan scraper, plugin bot, helper, sampe modul siap pakai. cari langsung di sini, intip isi lengkap atau versi raw-nya, lalu salin ke project kamu</p>
-            <form class="hero-search-form" role="search" onsubmit="return false">
-              <label class="fbox hero-fbox">${SVG.search}<input type="search" id="q" placeholder="cari script, bahasa, atau tag di sini..." aria-label="Cari snippet kode"><kbd class="kbd-hint" aria-hidden="true">/</kbd></label>
+            <form class="hero-search-form" role="search">
+              <label class="fbox hero-fbox">${SVG.search}<input type="search" id="q" value="${esc(qRaw)}" placeholder="cari script, bahasa, atau tag di sini..." aria-label="Cari snippet kode"><button type="button" class="ib" id="q-clear" aria-label="Hapus pencarian" style="display:${state.q ? "" : "none"}">${CLEAR_ICON}</button><kbd class="kbd-hint" aria-hidden="true" style="display:${state.q ? "none" : ""}">/</kbd></label>
             </form>
             <div class="iga" style="max-width:420px;margin-top:14px"><button type="button" class="go mg" id="go-all">liat semua kode</button><a class="btn hero-sec mg" href="/request">Request Script</a></div>
           </div>
           <aside class="repo-pulse card tl" aria-label="Ringkasan arsip kode">
             <div class="rp-top"><div><span class="small">Ringkasan Arsip</span><h2>yang lagi rame</h2></div><span class="st free">Live</span></div>
-            <div class="rp-stats"><div class="rp-stat"><small>Script</small><b class="tabular">${fmtNum(all.length)}</b></div><div class="rp-stat"><small>Total Views</small><b class="tabular">${fmtNum(totalViews)}</b></div></div>
+            <div class="rp-stats"><div class="rp-stat"><small>Script</small><b class="tabular" data-count="${all.length}">0</b></div><div class="rp-stat"><small>Total Views</small><b class="tabular" data-count="${totalViews}">0</b></div></div>
             <div class="rp-langs"><div class="rp-langs-head"><span class="small">Komposisi Bahasa</span><span class="rp-cat-cnt">${cats.length} kategori</span></div>
-              <div class="lang-bar" aria-hidden="true">${langStats.map((x) => `<span style="width:${(100 * x.count / all.length).toFixed(1)}%;background:${langColor({ language: x.lang })}"></span>`).join("")}</div>
-              <div class="lang-legend">${langStats.slice(0, 4).map((x) => `<button type="button" class="lang-leg-btn"><i aria-hidden="true" style="background:${langColor({ language: x.lang })}"></i><span>${esc(langLabel({ language: x.lang }))}</span><em>${Math.round(100 * x.count / all.length)}%</em></button>`).join("")}</div>
+              <div class="lang-bar" aria-hidden="true">${langStats.map((x) => `<span style="width:${x.pct}%;background:${langColor({ language: x.lang })}"></span>`).join("")}</div>
+              <div class="lang-legend">${langStats.map((x) => `<button type="button" class="lang-leg-btn${state.lang === x.lang ? " on" : ""}" data-lang="${esc(x.lang)}"><i aria-hidden="true" style="background:${langColor({ language: x.lang })}"></i><span>${esc(langLabel({ language: x.lang }))}</span><em>${x.pct}%</em></button>`).join("")}</div>
             </div>
             ${latest ? `<a class="rp-latest" href="/code/${encodeURIComponent(latest.slug)}"><span class="st out">baru masuk</span><b>${esc(latest.title)}</b><span class="rp-time">${relTime(latest.createdAt)}</span></a>` : ""}
           </aside>
         </div>
       </section>
     </div>
-    <div class="mq-wrap"><div class="mq-row"><div class="mq"><div class="mqt mqt-js" aria-hidden="true">
-      <div class="mqt-group">${[...cats, ...tags.map((t) => "#" + t)].slice(0, 12).map((t) => `<span>${esc(t)}<i></i></span>`).join("")}</div>
-      <div class="mqt-group">${[...cats, ...tags.map((t) => "#" + t)].slice(0, 12).map((t) => `<span>${esc(t)}<i></i></span>`).join("")}</div>
-    </div></div><button type="button" class="mq-toggle" aria-pressed="false" aria-label="Jeda ticker kategori" title="Jeda"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"></path></svg></button></div></div>
+    <div class="mq-wrap"><div class="mq-row"><div class="mq" id="mq"><div class="mqt mqt-js" id="mqt">${tickerGroups}</div></div><button type="button" class="mq-toggle" id="mq-toggle" aria-pressed="false" aria-label="Jeda ticker kategori" title="Jeda">${MQ_PAUSE}</button></div></div>
     <div class="wrap">
       <section id="katalog" class="catalog-sec" aria-label="Katalog snippet kode">
         <div class="workbench card">
-          <div class="wb-top"><div><span class="small">Katalog</span><h2 class="catalog-title" id="cat-title">${all.length} Snippet Siap Pakai</h2></div>
+          <div class="wb-top"><div><span class="small">Katalog</span><h2 class="catalog-title" id="cat-title">${fmtNum(all.length)} Snippet Siap Pakai</h2></div>
             <div class="wb-controls">
-              <div class="sort-pills" role="group" aria-label="Urutkan snippet"><button type="button" class="on" data-sort="new">Terbaru</button><button type="button" data-sort="pop">Populer</button><button type="button" data-sort="long">Terpanjang</button></div>
-              <div class="sort-pills" role="group" aria-label="Mode tampilan"><button type="button" class="on" data-view="grid" aria-label="Tampilan kartu" title="Tampilan kartu"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg></button><button type="button" data-view="list" aria-label="Tampilan daftar" title="Tampilan daftar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg></button></div>
+              <div class="sort-pills" role="group" aria-label="Urutkan snippet"><button type="button" class="${state.sort === "new" ? "on" : ""}" data-sort="new">Terbaru</button><button type="button" class="${state.sort === "pop" ? "on" : ""}" data-sort="pop">Populer</button><button type="button" class="${state.sort === "long" ? "on" : ""}" data-sort="long">Terpanjang</button></div>
+              <div class="sort-pills" role="group" aria-label="Mode tampilan"><button type="button" class="${state.view === "grid" ? "on" : ""}" data-view="grid" aria-label="Tampilan kartu" title="Tampilan kartu"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg></button><button type="button" class="${state.view === "list" ? "on" : ""}" data-view="list" aria-label="Tampilan daftar" title="Tampilan daftar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg></button></div>
             </div>
           </div>
-          <div class="cats" role="group" aria-label="Filter kategori"><button type="button" class="on" data-cat="Semua">Semua (${all.length})</button>${cats.map((c) => `<button type="button" data-cat="${esc(c)}">${esc(c)} (${all.filter((s) => s.category === c).length})</button>`).join("")}</div>
+          <div class="cats" role="group" aria-label="Filter kategori"><button type="button" class="${state.cat === "Semua" ? "on" : ""}" data-cat="Semua">Semua (${all.length})</button>${cats.map((c) => `<button type="button" class="${catOn(c) ? "on" : ""}" data-cat="${esc(c)}">${esc(c)} (${all.filter((s) => s.category === c).length})</button>`).join("")}</div>
           <div class="wb-subrow">
-            <div class="lgs" role="group" aria-label="Filter bahasa dan akses"><button type="button" class="on" data-lang="all">Semua bahasa</button>${langs.map((l) => `<button type="button" data-lang="${esc(l)}">${esc(langLabel({ language: l }))} (${all.filter((s) => s.language === l).length})</button>`).join("")}<button type="button" data-access="open">Terbuka</button><button type="button" data-access="locked">Terkunci</button></div>
+            <div class="lgs" role="group" aria-label="Filter bahasa dan akses"><button type="button" class="${state.lang === "all" ? "on" : ""}" data-lang="all">Semua bahasa</button>${langStats.map((x) => `<button type="button" class="${state.lang === x.lang ? "on" : ""}" data-lang="${esc(x.lang)}">${esc(langLabel({ language: x.lang }))} (${x.count})</button>`).join("")}<button type="button" class="${state.access === "open" ? "on" : ""}" data-access="open">Terbuka</button><button type="button" class="${state.access === "locked" ? "on" : ""}" data-access="locked">Terkunci</button></div>
+            <button type="button" class="btn btn-sm btn-outline wb-reset" id="wb-reset" style="display:${isFiltered() ? "" : "none"}">Reset filter</button>
           </div>
         </div>
-        <div class="snippets-grid" id="grid"></div>
+        <div class="${state.view === "list" ? "snippets-list" : "snippets-grid"}" id="grid"></div>
         <div class="catalog-more" id="more"></div>
       </section>
       <p class="foot">Creator ${esc(CFG.owner)}</p>
@@ -475,18 +718,19 @@ async function pageHome() {
   </div></div>`;
   mount("home", inner, "home");
 
-  let state = { cat: "Semua", lang: "all", access: "all", sort: "new", view: "grid", q: "", tag: "", shown: 12 };
   const grid = $("#grid"), more = $("#more"), catTitle = $("#cat-title");
+  const qInput = $("#q"), qClear = $("#q-clear"), qKbd = $(".hero-fbox .kbd-hint");
+  const resetBtn = $("#wb-reset"), form = $(".hero-search-form");
+  const scrollKatalog = () => { const k = $("#katalog"); if (k) k.scrollIntoView({ behavior: "smooth", block: "start" }); };
 
   function filtered() {
     let list = all.filter((s) => {
-      if (state.cat !== "Semua" && s.category !== state.cat) return false;
+      if (state.cat !== "Semua" && String(s.category || "").toLowerCase() !== String(state.cat).toLowerCase()) return false;
       if (state.lang !== "all" && s.language !== state.lang) return false;
       if (state.access === "open" && s.locked) return false;
       if (state.access === "locked" && !s.locked) return false;
-      if (state.tag && !(s.tags || []).includes(state.tag)) return false;
       if (state.q) {
-        const hay = [s.title, s.description, s.category, s.language, (s.tags || []).join(" ")].join(" ").toLowerCase();
+        const hay = [s.title, s.description, s.language, s.category, s.authorName, (s.tags || []).join(" ")].join(" ").toLowerCase();
         if (!hay.includes(state.q)) return false;
       }
       return true;
@@ -496,49 +740,80 @@ async function pageHome() {
     if (state.sort === "long") list.sort((a, b) => (b.lineCount || 0) - (a.lineCount || 0));
     return list;
   }
+  function updateControls() {
+    $$("[data-cat]").forEach((x) => x.classList.toggle("on", state.cat === "Semua" ? x.dataset.cat === "Semua" : catOn(x.dataset.cat)));
+    $$(".lgs [data-lang], .lang-leg-btn").forEach((x) => x.classList.toggle("on", String(x.dataset.lang) === state.lang));
+    $$("[data-access]").forEach((x) => x.classList.toggle("on", state.access === x.dataset.access));
+    $$("[data-sort]").forEach((x) => x.classList.toggle("on", state.sort === x.dataset.sort));
+    $$("[data-view]").forEach((x) => x.classList.toggle("on", state.view === x.dataset.view));
+    if (qClear) qClear.style.display = state.q.trim() ? "" : "none";
+    if (qKbd) qKbd.style.display = state.q.trim() ? "none" : "";
+    if (resetBtn) resetBtn.style.display = isFiltered() ? "" : "none";
+  }
   function render() {
     const list = filtered();
-    catTitle.textContent = state.q || state.cat !== "Semua" ? `${list.length} Hasil Ditemukan` : `${all.length.toLocaleString("id-ID")} Snippet Siap Pakai`;
+    catTitle.textContent = isFiltered() ? `${list.length} Hasil Ditemukan` : `${all.length.toLocaleString("id-ID")} Snippet Siap Pakai`;
     grid.className = state.view === "list" ? "snippets-list" : "snippets-grid";
     grid.innerHTML = list.length
       ? list.slice(0, state.shown).map((s) => state.view === "list" ? listRowHtml(s) : cardHtml(s)).join("")
-      : `<div class="empty-state"><i>${FA("magnifying-glass")}</i><h3>Tidak ketemu</h3><p>Coba longgarkan filternya atau pakai kata kunci lain.</p></div>`;
-    more.innerHTML = list.length > state.shown
-      ? `<button type="button" class="btn mg" id="more-btn">Muat lebih banyak (${list.length - state.shown} tersisa)</button><button type="button" class="btn btn-outline" id="all-btn">Tampilkan semua</button>` : "";
+      : `<div class="empty-state"><i>${FA("magnifying-glass")}</i><h3>Nggak ada kode yang cocok</h3><p>Coba kata kunci lain atau bersihin filter yang lagi aktif</p></div>`;
+    const remaining = list.length - state.shown;
+    more.innerHTML = remaining > 0
+      ? `<button type="button" class="btn mg" id="more-btn">Muat lebih banyak (${remaining} tersisa)</button>` + (remaining > 12 ? `<button type="button" class="btn btn-outline" id="all-btn">Tampilkan semua</button>` : "")
+      : "";
     if ($("#more-btn")) $("#more-btn").onclick = () => { state.shown += 12; render(); };
     if ($("#all-btn")) $("#all-btn").onclick = () => { state.shown = list.length; render(); };
-    $$("[data-preview]").forEach((b) => b.onclick = () => openPreview(all.find((s) => s.slug === b.dataset.preview)));
-    $$("[data-copy]").forEach((b) => b.onclick = (e) => {
-      e.preventDefault(); e.stopPropagation();
-      const s = all.find((x) => x.slug === b.dataset.copy); if (!s) return;
-      if (s.locked) { toast("Kode ini dikunci, buka halamannya dulu", "info"); return; }
-      copyText(s.code || "", "Kode udah disalin!");
-      b.dataset.on = "true"; setTimeout(() => (b.dataset.on = "false"), 1800);
+    bindPreviewCopy(grid, all);
+    $$("[data-tag]", grid).forEach((b) => b.onclick = () => {
+      state.q = String(b.dataset.tag || "").toLowerCase(); state.shown = 12;
+      if (qInput) qInput.value = b.dataset.tag || "";
+      render(); updateControls(); scrollKatalog();
     });
-    $$("[data-tag]").forEach((b) => b.onclick = () => { state.tag = state.tag === b.dataset.tag ? "" : b.dataset.tag; state.shown = 12; render(); });
+    updateControls();
   }
 
-  const setActive = (sel, el) => $$(sel).forEach((x) => x.classList.toggle("on", x === el));
-  $$("[data-cat]").forEach((b) => b.onclick = () => { state.cat = b.dataset.cat; state.shown = 12; setActive("[data-cat]", b); render(); });
-  $$("[data-lang]").forEach((b) => b.onclick = () => { state.lang = b.dataset.lang; state.access = "all"; state.shown = 12; setActive("[data-lang]", b); $$("[data-access]").forEach((x) => x.classList.remove("on")); render(); });
+  $$("[data-cat]").forEach((b) => b.onclick = () => { state.cat = b.dataset.cat; state.shown = 12; render(); });
+  $$(".lgs [data-lang]").forEach((b) => b.onclick = () => { state.lang = b.dataset.lang; state.shown = 12; render(); });
+  $$(".lang-leg-btn").forEach((b) => b.onclick = () => {
+    state.lang = state.lang === b.dataset.lang ? "all" : b.dataset.lang; state.shown = 12; render(); scrollKatalog();
+  });
   $$("[data-access]").forEach((b) => b.onclick = () => {
-    state.access = state.access === b.dataset.access ? "all" : b.dataset.access; state.shown = 12;
-    $$("[data-access]").forEach((x) => x.classList.toggle("on", state.access === x.dataset.access)); render();
+    state.access = state.access === b.dataset.access ? "all" : b.dataset.access; state.shown = 12; render();
   });
-  $$("[data-sort]").forEach((b) => b.onclick = () => { state.sort = b.dataset.sort; setActive("[data-sort]", b); render(); });
-  $$("[data-view]").forEach((b) => b.onclick = () => { state.view = b.dataset.view; setActive("[data-view]", b); render(); });
-  $("#q").addEventListener("input", (e) => { state.q = e.target.value.trim().toLowerCase(); state.shown = 12; render(); });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $("#q").focus(); }
-  });
-  $("#go-all").onclick = () => { const k = $("#katalog"); if (k) k.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  $$("[data-sort]").forEach((b) => b.onclick = () => { state.sort = b.dataset.sort; render(); });
+  $$("[data-view]").forEach((b) => b.onclick = () => { state.view = b.dataset.view; render(); });
+  if (resetBtn) resetBtn.onclick = () => {
+    state.q = ""; state.cat = "Semua"; state.lang = "all"; state.access = "all"; state.sort = "new"; state.shown = 12;
+    if (qInput) qInput.value = "";
+    render(); updateControls();
+  };
+  if (qInput) qInput.addEventListener("input", (e) => { state.q = e.target.value.trim().toLowerCase(); state.shown = 12; render(); });
+  if (qClear) qClear.onclick = () => { state.q = ""; if (qInput) { qInput.value = ""; qInput.focus(); } state.shown = 12; render(); };
+  if (form) form.addEventListener("submit", (e) => { e.preventDefault(); scrollKatalog(); });
+  const onKey = (e) => {
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    e.preventDefault(); if (qInput) qInput.focus();
+  };
+  window.addEventListener("keydown", onKey);
+  addCleanup(() => window.removeEventListener("keydown", onKey));
+  $("#go-all").onclick = scrollKatalog;
+
+  $$(".rp-stat b[data-count]").forEach((el) => runCountUp(el, Number(el.dataset.count)));
+  initHeroFx();
+  initMarquee();
   render();
 }
 
 /* ---------- page: detail ---------- */
-async function pageDetail(slug) {
+async function pageDetail(slug, token) {
   let all;
-  try { all = await loadCodes(); } catch (e) { mount("home", `<div class="container"><div class="empty-state"><h3>Gagal memuat</h3><p>${esc(e.message)}</p></div></div>`); return; }
+  try { all = await loadCodes(); } catch (e) {
+    if (token !== routeToken) return;
+    mount("home", `<div class="container"><div class="empty-state"><h3>Gagal memuat</h3><p>${esc(e.message)}</p></div></div>`); return;
+  }
+  if (token !== routeToken) return;
   const s = all.find((x) => x.slug === slug || x.id === slug);
   if (!s) {
     mount("home", `<div class="container"><div class="empty-state" style="margin-top:40px"><h3>Script-nya tidak ada</h3><p>Tautannya mungkin keliru, atau script-nya sudah ditarik dari arsip.</p><p style="margin-top:14px"><a class="btn btn-sm" href="/">${FA("arrow-left")} Kembali ke Daftar</a></p></div></div>`);
@@ -562,13 +837,13 @@ async function pageDetail(slug) {
         <span>${FA("clock", "fa-regular")} ${relTime(s.createdAt)}</span><span>•</span>
         <span>${FA("eye", "fa-regular")} ${fmtNum(s.views)} views</span>
       </div>
-      <div class="detail-actions" style="margin-top:12px">
-        <button type="button" class="action-btn action-primary" id="d-copy"><span class="ic-swap" data-on="false">${FA("copy")}${FA("check")}</span><span>Salin Kode</span></button>
+      ${isLocked ? "" : `<div class="detail-actions" style="margin-top:12px">
+        <button type="button" class="action-btn action-primary" id="d-copy"><span class="ic-swap" data-on="false">${FA("copy")}${FA("check")}</span><span id="d-copy-label">Salin Kode</span></button>
         <button type="button" class="action-btn" id="d-dl">${FA("download")}<span>Unduh file</span></button>
         <a href="/code/${encodeURIComponent(s.slug)}/raw" target="_blank" rel="noopener noreferrer" class="action-btn">${FA("file-code")}<span>View Raw</span></a>
         <button type="button" class="action-btn" id="d-embed" title="Salin kode iframe buat website">${FA("code")}<span>Embed</span></button>
         <button type="button" class="action-btn" id="d-share" title="Salin link halaman kode ini">${FA("share-nodes")}<span>Share</span></button>
-      </div>
+      </div>`}
     </div>
     ${(s.tags || []).length ? `<div class="detail-tags" style="margin-bottom:16px"><div class="tags-row">${s.tags.map((t) => `<span class="tag-pill">#${esc(t)}</span>`).join("")}</div></div>` : ""}
     ${s.description ? `<p class="detail-desc" style="margin-bottom:16px">${esc(s.description)}</p>` : ""}
@@ -581,22 +856,36 @@ async function pageDetail(slug) {
 
   const root = $("[data-vs-root]");
   if (root) bindViewer(root, s.code || "", fileName, () => window.open("/code/" + encodeURIComponent(s.slug) + "/raw", "_blank"));
-  $("#d-copy").onclick = () => {
-    if (isLocked) { toast("Kode ini dikunci", "info"); return; }
-    copyText(s.code || "", "Kode udah disalin!");
-    const sw = $("#d-copy .ic-swap"); sw.dataset.on = "true"; setTimeout(() => (sw.dataset.on = "false"), 2000);
-  };
-  $("#d-dl").onclick = () => {
-    if (isLocked) { toast("Kode ini dikunci", "info"); return; }
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([s.code || ""], { type: "text/plain" })); a.download = fileName; a.click(); URL.revokeObjectURL(a.href);
-    toast("Mengunduh " + fileName, "info");
-  };
-  $("#d-embed").onclick = () => copyText(`<iframe src="${location.origin}/code/${encodeURIComponent(s.slug)}?embed=1" width="100%" height="420" style="border:0;border-radius:12px"></iframe>`, "Kode embed disalin!");
-  $("#d-share").onclick = async () => {
-    const url = location.origin + "/code/" + encodeURIComponent(s.slug);
-    if (navigator.share) { try { await navigator.share({ title: s.title, url }); return; } catch (e) {} }
-    copyText(url, "Link kodenya udah disalin!");
-  };
+  if (!isLocked) {
+    const copyBtn = $("#d-copy"), copyLabel = $("#d-copy-label"), copySw = $("#d-copy .ic-swap");
+    let copyTimer = null;
+    if (copyBtn) copyBtn.onclick = () => {
+      copyText(s.code || "", "Kode udah disalin!");
+      copyBtn.classList.add("is-copied");
+      if (copySw) copySw.dataset.on = "true";
+      if (copyLabel) copyLabel.textContent = "Udah Disalin!";
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyBtn.classList.remove("is-copied");
+        if (copySw) copySw.dataset.on = "false";
+        if (copyLabel) copyLabel.textContent = "Salin Kode";
+      }, 2000);
+    };
+    addCleanup(() => clearTimeout(copyTimer));
+    const dlBtn = $("#d-dl");
+    if (dlBtn) dlBtn.onclick = () => {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([s.code || ""], { type: "text/plain" })); a.download = fileName; a.click(); URL.revokeObjectURL(a.href);
+      toast("Mengunduh " + fileName, "info");
+    };
+    const embedBtn = $("#d-embed");
+    if (embedBtn) embedBtn.onclick = () => copyText(`<iframe src="${location.origin}/code/${encodeURIComponent(s.slug)}?embed=1" width="100%" height="420" style="border:0;border-radius:12px"></iframe>`, "Kode embed disalin!");
+    const shareBtn = $("#d-share");
+    if (shareBtn) shareBtn.onclick = async () => {
+      const url = location.origin + "/code/" + encodeURIComponent(s.slug);
+      if (navigator.share) { try { await navigator.share({ title: s.title, url }); return; } catch (e) {} }
+      copyText(url, "Link kodenya udah disalin!");
+    };
+  }
 }
 
 /* ---------- page: request ---------- */
@@ -618,10 +907,11 @@ function pageRequest() {
 }
 
 /* ---------- page: owner ---------- */
-async function pageOwner() {
+async function pageOwner(token) {
   document.title = "Owner — " + CFG.brand;
   let all = [];
   try { all = await loadCodes(); } catch (e) {}
+  if (token !== routeToken) return;
   const totalViews = all.reduce((a, s) => a + Number(s.views || 0), 0);
   const cats = new Set(all.map((s) => s.category)).size;
   const inner = `<div class="container"><div class="page-enter"><div style="max-width:1040px;margin:0 auto;padding-top:8px;padding-bottom:36px">
@@ -669,10 +959,8 @@ async function pageOwner() {
     </section>
   </div></div></div>`;
   mount("owner", inner);
-  $$("[data-preview]").forEach((b) => b.onclick = () => openPreview(all.find((s) => s.slug === b.dataset.preview)));
-  $$("[data-copy]").forEach((b) => b.onclick = (e) => { e.preventDefault(); const s = all.find((x) => x.slug === b.dataset.copy); if (s) copyText(s.code || "", "Kode udah disalin!"); });
-  $$("[data-tag]").forEach((b) => b.onclick = () => { location.href = "/?tag=" + encodeURIComponent(b.dataset.tag); });
-  pointerEffects();
+  bindPreviewCopy($("#main-content"), all);
+  $$("[data-tag]", $("#main-content")).forEach((b) => b.onclick = () => navigate("/?tag=" + encodeURIComponent(b.dataset.tag)));
 }
 
 /* ---------- page: admin login (stub) ---------- */
@@ -700,19 +988,79 @@ async function pageRaw(slug) {
 }
 
 /* ---------- router ---------- */
-function route() {
-  const path = location.pathname.replace(/^\/+|\/+$/g, "");
-  const rawMatch = path.match(/^code\/([^/]+)\/raw$/);
-  if (rawMatch) return pageRaw(decodeURIComponent(rawMatch[1]));
-  const codeMatch = path.match(/^code\/([^/]+)$/);
-  if (codeMatch) return pageDetail(decodeURIComponent(codeMatch[1]));
-  if (path === "request") return pageRequest();
-  if (path === "owner") return pageOwner();
-  if (path === "admin/login" || path === "admin") return pageAdminLogin();
-  if (path === "" || path === "index.html") return pageHome();
-  mount(null, `<div class="container"><div class="empty-state" style="margin-top:40px"><h3>Halamannya tidak ada</h3><p>Tautannya mungkin keliru.</p><p style="margin-top:14px"><a class="btn btn-sm" href="/">Kembali ke katalog</a></p></div></div>`);
+let routeToken = 0;
+function showRouteBar() {
+  const old = $(".route-bar");
+  if (old) old.remove();
+  const bar = document.createElement("div");
+  bar.className = "route-bar";
+  bar.setAttribute("aria-hidden", "true");
+  document.body.appendChild(bar);
+  setTimeout(() => { if (bar.isConnected) bar.remove(); }, 900);
 }
+function removePreviewNow() {
+  if (activePreview) { try { activePreview.removeNow(); } catch (e) {} }
+}
+function scrollAfterRoute(hash) {
+  if (hash && hash.length > 1) {
+    let el = null;
+    try { el = document.getElementById(decodeURIComponent(hash.slice(1))) || document.querySelector(hash); } catch (e) { el = null; }
+    if (el) { el.scrollIntoView(); return; }
+  }
+  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+}
+async function renderCurrent(opts) {
+  opts = opts || {};
+  const token = ++routeToken;
+  cleanupPage();
+  removePreviewNow();
+  if (opts.routeBar) showRouteBar();
+  const path = location.pathname.replace(/^\/+|\/+$/g, "");
+  const hash = location.hash;
+  const rawMatch = path.match(/^code\/([^/]+)\/raw$/);
+  if (rawMatch) { await pageRaw(decodeURIComponent(rawMatch[1])); return; }
+  const codeMatch = path.match(/^code\/([^/]+)$/);
+  if (codeMatch) await pageDetail(decodeURIComponent(codeMatch[1]), token);
+  else if (path === "request") pageRequest();
+  else if (path === "owner") await pageOwner(token);
+  else if (path === "admin/login" || path === "admin") pageAdminLogin();
+  else if (path === "" || path === "index.html") await pageHome(token);
+  else mount(null, `<div class="container"><div class="page-enter"><div class="empty-state" style="margin-top:40px"><h3>Halamannya tidak ada</h3><p>Tautannya mungkin keliru.</p><p style="margin-top:14px"><a class="btn btn-sm" href="/">Kembali ke katalog</a></p></div></div></div>`);
+  if (token !== routeToken) return;
+  scrollAfterRoute(hash);
+}
+async function navigate(href) {
+  let url;
+  try { url = new URL(href, location.href); } catch (e) { return; }
+  if (url.origin !== location.origin) { location.href = href; return; }
+  const samePath = url.pathname === location.pathname && url.search === location.search;
+  if (samePath && url.hash) {
+    history.pushState({}, "", url.href);
+    let el = null;
+    try { el = document.getElementById(decodeURIComponent(url.hash.slice(1))); } catch (e) { el = null; }
+    if (el) el.scrollIntoView(); else scrollAfterRoute(url.hash);
+    return;
+  }
+  if (samePath) { window.scrollTo({ top: 0, left: 0, behavior: "smooth" }); return; }
+  history.pushState({}, "", url.href);
+  await renderCurrent({ routeBar: true });
+}
+document.addEventListener("click", (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+  if (!a) return;
+  if (a.hasAttribute("download")) return;
+  const target = a.getAttribute("target");
+  if (target && target !== "_self") return;
+  let url;
+  try { url = new URL(a.href, location.href); } catch (err) { return; }
+  if (url.origin !== location.origin) return;
+  if (/\/raw\/?$/.test(url.pathname)) return;
+  if (/\.[a-zA-Z0-9]{2,5}$/.test(url.pathname) && !/^\/(?:code|owner|request|admin)(?:\/|$)/.test(url.pathname)) return;
+  e.preventDefault();
+  navigate(url.href);
+});
 
 initTheme();
-route();
-window.addEventListener("popstate", route);
+renderCurrent();
+window.addEventListener("popstate", () => { renderCurrent({ routeBar: true }); });

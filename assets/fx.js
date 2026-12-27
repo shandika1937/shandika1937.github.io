@@ -152,8 +152,9 @@
       smoothV += (dv - smoothV) * .14;
       for (const p of parts) {
         const dx = p.x - mx, dy = p.y - my, d2 = dx * dx + dy * dy;
-        if (d2 < 18000) {
-          const d = Math.sqrt(d2) || 1, f = (1 - d / 134) * 1.4;
+        const d = Math.sqrt(d2) || 1;
+        if (d < 134) {
+          const f = (1 - d / 134) * 1.4;
           p.vx += dx / d * f; p.vy += dy / d * f;
         }
         p.vx += .012 * Math.sin(d / 1400 + p.ph) + .01 * smoothV * p.z * Math.sin(3 * p.ph);
