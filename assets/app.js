@@ -91,9 +91,9 @@ function fallback(text, done) {
 }
 function avatarHtml(name, size, src) {
   const sz = size || 24;
-  if (src) return `<span class="avatar-sm" style="width:${sz}px;height:${sz}px"><img src="${esc(src)}" alt="${esc(name)}" width="${sz}" height="${sz}" style="width:100%;height:100%;object-fit:cover"></span>`;
+  if (src) return `<div class="avatar-sm" style="width:${sz}px;height:${sz}px"><img src="${esc(src)}" alt="${esc(name)}" width="${sz}" height="${sz}" style="width:100%;height:100%;object-fit:cover"></div>`;
   const initials = String(name || "S").trim().slice(0, 2).toUpperCase();
-  return `<span class="avatar-sm" style="width:${sz}px;height:${sz}px">${esc(initials)}</span>`;
+  return `<div class="avatar-sm" style="width:${sz}px;height:${sz}px">${esc(initials)}</div>`;
 }
 
 /* ---------- syntax render ---------- */
@@ -173,7 +173,7 @@ function headerHtml(active) {
       <a class="logo" aria-label="${CFG.brand} Beranda" href="/">
         <span class="sq logo-sq" aria-hidden="true">${SVG.logo}</span><span>${CFG.brand}</span>
       </a>
-      <nav class="tn sl-on" aria-label="Navigasi utama">${navLinks(active)}</nav>
+      <nav class="tn sl-on" aria-label="Navigasi utama"><i class="nv now" aria-hidden="true"></i><i class="nv hov" aria-hidden="true"></i>${navLinks(active)}</nav>
       <div class="hr">
         <a class="chip coin mg" href="/owner">${SVG.shield}<b>Owner</b></a>
         <button type="button" class="sq theme-btn" aria-label="Ganti tema" title="Ganti tema">${document.documentElement.dataset.theme === "dark" ? SVG.sun : SVG.moon}</button>
@@ -218,9 +218,10 @@ function dockHtml(active) {
   </div></nav>`;
 }
 
-function mount(active, inner) {
+function mount(active, inner, extra) {
+  const mcls = "main-area content-wrapper" + (extra === "home" ? " is-home" : "");
   $("#app").innerHTML = `<div class="app-shell"><a href="#main-content" class="skip-link">Langsung ke konten utama</a>
-    ${headerHtml(active)}<main id="main-content" class="main-area content-wrapper">${inner}</main>${footerHtml()}</div>${dockHtml(active)}`;
+    ${headerHtml(active)}<main id="main-content" class="${mcls}">${inner}</main>${footerHtml()}</div>${dockHtml(active)}`;
   const tb = $(".theme-btn"); if (tb) tb.addEventListener("click", () => toggleTheme(tb));
   const mb = $("#menu-btn"), mw = $("#nav-drawer");
   if (mb && mw) mb.addEventListener("click", () => {
@@ -230,41 +231,34 @@ function mount(active, inner) {
     $$(".mi", mw).forEach((a) => a.tabIndex = open ? 0 : -1);
   });
   pointerEffects();
+  initNav();
 }
 
-/* ---------- pointer / cursor / tilt / ripple ---------- */
-let pointerBound = false;
-function pointerEffects() {
-  if (pointerBound) return;
-  pointerBound = true;
-  const cur = $(".cur"), bx = $(".bx");
-  if (window.matchMedia("(hover: hover) and (pointer: fine)").matches && cur) {
-    let cx = 0, cy = 0;
-    document.addEventListener("pointermove", (e) => {
-      if (e.pointerType !== "mouse") return;
-      cur.style.opacity = "1"; cur.style.transform = `translate3d(${e.clientX}px,${e.clientY}px,0)`;
-      cur.classList.toggle("big", !!e.target.closest("a,button,.snippet-card,.snippet-row"));
+function initNav() {
+  const nav = $(".tn");
+  if (!nav) return;
+  const now = nav.querySelector(".nv.now"), hov = nav.querySelector(".nv.hov");
+  const pos = (el) => ({ x: el.offsetLeft, w: el.offsetWidth, h: el.offsetHeight });
+  const setActive = () => {
+    const a = nav.querySelector('a[aria-current="page"]');
+    if (!a || !now) return;
+    const p = pos(a);
+    now.style.opacity = "1"; now.style.width = p.w + "px"; now.style.height = p.h + "px"; now.style.transform = `translate3d(${p.x}px,0,0)`;
+  };
+  setActive();
+  window.addEventListener("resize", setActive);
+  nav.querySelectorAll("a.mg").forEach((a) => {
+    a.addEventListener("pointerenter", () => {
+      if (!hov || a.getAttribute("aria-current") === "page") { if (hov) hov.style.opacity = "0"; return; }
+      const p = pos(a);
+      hov.style.opacity = "1"; hov.style.width = p.w + "px"; hov.style.height = p.h + "px"; hov.style.transform = `translate3d(${p.x}px,0,0)`;
     });
-    document.addEventListener("pointerover", (e) => {
-      const t = e.target.closest(".tl"); if (t && e.pointerType === "mouse") {
-        const r = t.getBoundingClientRect();
-        const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
-        t.style.setProperty("--ry", ((px - .5) * 6).toFixed(2) + "deg");
-        t.style.setProperty("--rx", ((.5 - py) * 5).toFixed(2) + "deg");
-        t.style.setProperty("--mx", (px * 100).toFixed(1) + "%"); t.style.setProperty("--my", (py * 100).toFixed(1) + "%");
-      }
-    });
-  }
-  document.addEventListener("pointerdown", (e) => {
-    const b = e.target.closest(".go, .btn, .cats button, .lgs button, .mi, .action-btn, .vs-btn");
-    if (!b || b.hasAttribute("disabled")) return;
-    const r = b.getBoundingClientRect(), n = 2.1 * Math.max(r.width, r.height);
-    const rip = document.createElement("span");
-    rip.className = "rip"; rip.style.width = n + "px"; rip.style.height = n + "px";
-    rip.style.left = e.clientX - r.left - n / 2 + "px"; rip.style.top = e.clientY - r.top - n / 2 + "px";
-    b.appendChild(rip); setTimeout(() => rip.remove(), 620);
   });
+  nav.addEventListener("pointerleave", () => { if (hov) hov.style.opacity = "0"; });
 }
+
+/* efek global ditangani assets/fx.js */
+function pointerEffects() {}
 
 /* ---------- preview modal ---------- */
 function openPreview(s) {
@@ -373,7 +367,7 @@ async function pageHome() {
   const langStats = langs.map((l) => ({ lang: l, count: all.filter((s) => s.language === l).length })).sort((a, b) => b.count - a.count);
   const tags = [...new Set(all.flatMap((s) => s.tags || []))].slice(0, 24);
 
-  const inner = `<div class="container"><div class="page-enter"><div class="home-izz">
+  const inner = `<div class="page-enter"><div class="home-izz">
     <div class="wrap">
       <section class="code-hero" id="top">
         <div class="fx" aria-hidden="true"><i data-d=".04" class="fx-a"><b></b></i><i data-d=".07" class="fx-b"><b></b></i><i data-d=".05" class="fx-c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"></path></svg></i><i data-d=".03" class="fx-d"><b></b></i></div>
@@ -426,8 +420,8 @@ async function pageHome() {
       </section>
       <p class="foot">Creator ${esc(CFG.owner)}</p>
     </div>
-  </div></div></div>`;
-  mount("home", inner);
+  </div></div>`;
+  mount("home", inner, "home");
 
   let state = { cat: "Semua", lang: "all", access: "all", sort: "new", view: "grid", q: "", tag: "", shown: 12 };
   const grid = $("#grid"), more = $("#more"), catTitle = $("#cat-title");
