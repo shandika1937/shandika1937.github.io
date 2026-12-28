@@ -56,7 +56,7 @@ function toast(msg, type) {
   el.className = "toast " + (type || "info");
   el.innerHTML = FA(ic) + "<span>" + esc(msg) + "</span>";
   c.appendChild(el);
-  const life = type === "error" ? 6000 : 3200;
+  const life = type === "error" ? 6500 : 3500;
   setTimeout(() => { el.classList.add("is-leaving"); setTimeout(() => el.remove(), 450); }, life);
 }
 
@@ -87,15 +87,22 @@ function toggleTheme(btn) {
 /* ---------- helpers ---------- */
 function relTime(iso) {
   if (!iso) return "";
-  const d = new Date(iso), diff = (Date.now() - d.getTime()) / 1000;
-  if (diff < 60) return "baru aja";
-  if (diff < 3600) return Math.floor(diff / 60) + "m lalu";
-  if (diff < 86400) return Math.floor(diff / 3600) + "j lalu";
-  if (diff < 2592000) return Math.floor(diff / 86400) + "h lalu";
-  if (diff < 31536000) return Math.floor(diff / 2592000) + "bln lalu";
-  return Math.floor(diff / 31536000) + "th lalu";
+  const diff = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(diff) || diff < 0) return "";
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "baru saja";
+  if (mins < 60) return mins + "m lalu";
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return hours + "j lalu";
+  const days = Math.floor(hours / 24);
+  return days < 30 ? days + "h lalu" : new Date(iso).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
 }
 function fmtNum(n) { return Number(n || 0).toLocaleString("id-ID"); }
+function catLabel(raw) {
+  const k = String(raw || "").trim().toLowerCase();
+  const map = { tools: "Tools", scraper: "Scraper", downloader: "Downloader", script: "Script", anime: "Anime", ai: "AI", music: "Music", maker: "Maker", search: "Search", bot: "Bot", payment: "Payment", sports: "Sports", scrape: "scrape", plugin: "plugin" };
+  return map[k] || String(raw || "");
+}
 function extOf(lang) { return (TK.langs[lang] || TK.langs.plain).ext; }
 function fileOf(s) { return (s.slug || "kode") + "." + extOf(s.language); }
 function langLabel(s) { return (TK.langs[s.language] || TK.langs.plain).label; }
@@ -403,7 +410,7 @@ function openPreview(s) {
   const hasThumb = thumb && (thumb.startsWith("/") && !thumb.startsWith("//") || /^https?:\/\//i.test(thumb));
   prev.innerHTML = `<div class="preview-sheet">
     <div class="preview-head"><div class="preview-head-main">
-      <div class="preview-badges"><span class="category-badge">${FA("folder-open")}${esc(s.category || "general")}</span><span class="lang-badge">${esc(s.language || "code")}</span></div>
+      <div class="preview-badges"><span class="category-badge">${FA("folder-open")}${esc(catLabel(s.category || "general"))}</span><span class="lang-badge">${esc(s.language || "code")}</span>${s.locked ? `<span class="lang-badge" title="Dikunci pakai password">${FA("lock", "fa-solid", 'style="font-size:var(--font-size-small);margin-right:4px"')}Password</span>` : ""}</div>
       <h2 class="preview-title">${esc(s.title)}</h2></div>
       <button type="button" class="preview-close" aria-label="Tutup preview">${FA("xmark")}</button></div>
     <div class="preview-body">
@@ -411,7 +418,7 @@ function openPreview(s) {
       ${s.description ? `<p class="preview-desc">${esc(s.description)}</p>` : ""}
       <div class="preview-meta"><div style="display:flex;align-items:center;gap:6px;min-width:0">${avatarHtml(s.authorName, 22, s.authorAvatar)}<span class="preview-author">${esc(s.authorName || CFG.owner)}</span></div>
         <span>${FA("eye", "fa-regular", 'style="margin-right:4px"')}${fmtNum(s.views)} views</span></div>
-      ${locked ? `<div class="empty-state" style="padding:24px 16px"><i>${FA("lock")}</i><div style="font-weight:600;color:var(--text)">Kode ini dikunci</div><div>Buka halaman lengkapnya buat masukin password.</div></div>`
+      ${locked ? `<div style="padding:24px 16px;text-align:center;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--term-bg);color:var(--text-muted)"><i class="fa-solid fa-lock" style="font-size:var(--font-size-h2);color:var(--green);margin-bottom:8px"></i><div style="font-weight:600;color:var(--text)">Kode ini dikunci</div><div style="font-size:var(--font-size-body)">Buka halaman lengkapnya buat masukin password.</div></div>`
         : viewerHtml({ code: s.code || "", language: s.language, filename: fileOf(s), maxHeight: "min(46vh, 380px)", showTabs: true, showStatus: true, showActions: true })}
       ${(s.tags || []).length ? `<div class="tags-row" style="margin-top:12px">${s.tags.map((t) => `<span class="tag-pill">#${esc(t)}</span>`).join("")}</div>` : ""}
     </div>
@@ -507,7 +514,7 @@ function cardHtml(s, onTag) {
   return `<article class="snippet-card tl">
     <a class="snippet-thumb" aria-label="Buka detail ${esc(s.title)}" href="/code/${encodeURIComponent(s.slug)}">${flatThumb(s)}</a>
     <div class="sc-body">
-      <div class="badges-row"><span class="st">${esc(s.category || "general")}</span><span class="st out">${esc(s.language || "javascript")}</span>${s.locked ? `<span class="st pro" title="Dikunci pakai password">Kunci</span>` : ""}</div>
+      <div class="badges-row"><span class="st">${esc(catLabel(s.category || "general"))}</span><span class="st out">${esc(s.language || "javascript")}</span>${s.locked ? `<span class="st pro" title="Dikunci pakai password">Kunci</span>` : ""}</div>
       <h3><a href="/code/${encodeURIComponent(s.slug)}">${esc(s.title)}</a></h3>
       ${s.description ? `<p class="snippet-desc">${esc(s.description)}</p>` : ""}
       ${(s.tags || []).length ? `<div class="tags-row">${s.tags.slice(0, 3).map((t) => `<button type="button" class="tag-pill tag-btn" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>` : ""}
@@ -527,7 +534,7 @@ function listRowHtml(s) {
   const lines = s.lineCount || (s.code || "").replace(/\r\n?/g, "\n").split("\n").length;
   return `<article class="snippet-row tl">
     <div class="sr-main">
-      <div class="badges-row"><span class="st">${esc(s.category || "general")}</span><span class="st out">${esc(s.language || "javascript")}</span>${s.locked ? `<span class="st pro">Kunci</span>` : ""}<span class="sr-lines">${lines} baris</span></div>
+      <div class="badges-row"><span class="st">${esc(catLabel(s.category || "general"))}</span><span class="st out">${esc(s.language || "javascript")}</span>${s.locked ? `<span class="st pro">Kunci</span>` : ""}<span class="sr-lines">${lines} baris</span></div>
       <h3><a href="/code/${encodeURIComponent(s.slug)}">${esc(s.title)}</a></h3>
       <div class="sr-meta"><span class="sr-file">${esc(fileOf(s))}</span><span>·</span><span>${FA("eye", "fa-regular")} ${fmtNum(s.views)}</span><span>·</span><span>${relTime(s.createdAt)}</span></div>
     </div>
@@ -624,14 +631,95 @@ function initMarquee() {
 /* ---------- page: home ---------- */
 async function pageHome(token) {
   document.title = CFG.brand + " — Arsip Kode";
+  const qp = new URLSearchParams(location.search);
+  const qRaw = String(qp.get("q") || qp.get("tag") || "").trim();
+  const state = { cat: "Semua", lang: "all", access: "all", sort: "new", view: "grid", q: qRaw.toLowerCase(), shown: 12 };
+  const catOn = (c) => state.cat !== "Semua" && String(state.cat).toLowerCase() === String(c).toLowerCase();
+  const isFiltered = () => !!(state.q.trim() || state.cat !== "Semua" || state.lang !== "all" || state.access !== "all");
+
+  const defaultCats = ["Tools", "Bot", "Web", "Script", "Anime", "Scraper", "Downloader", "Other"].map((raw) => ({ key: raw.toLowerCase(), label: catLabel(raw), count: 0 }));
+  const fallbackTicker = ["SCRAPER", "BOT", "TOOLS", "JAVASCRIPT", "PYTHON", "#SCRIPT"];
+  const tickerHtml = (list) => [0, 1].map(() => `<div class="mqt-group">${list.map((t) => `<span>${esc(t)}<i></i></span>`).join("")}</div>`).join("");
+  const catsButtons = (stats, total) => `<button type="button" class="${state.cat === "Semua" ? "on" : ""}" data-cat="Semua">Semua (${total})</button>` + stats.map((c) => `<button type="button" class="${catOn(c.label) ? "on" : ""}" data-cat="${esc(c.label)}">${esc(c.label)}${c.count > 0 ? ` (${c.count})` : ""}</button>`).join("");
+
+  const inner = `<div class="page-enter"><div class="home-izz">
+    <div class="wrap">
+      <section class="code-hero" id="top">
+        <div class="fx" aria-hidden="true"><i data-d=".04" class="fx-a"><b></b></i><i data-d=".07" class="fx-b"><b></b></i><i data-d=".05" class="fx-c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"></path></svg></i><i data-d=".03" class="fx-d"><b></b></i></div>
+        <div class="code-hero-grid">
+          <div class="code-hero-l">
+            <span class="pill-izz"><span class="dot-izz" aria-hidden="true"></span><span id="hero-pill-text">kumpulan kode · siap copas</span></span>
+            <h1 class="d" aria-label="Arsip kode. Baca, salin, langsung jalan.">
+              <span class="ch" aria-hidden="true"><b style="--i:0">A</b><b style="--i:1">R</b><b style="--i:2">S</b><b style="--i:3">I</b><b style="--i:4">P</b></span><span> </span><span class="ch" aria-hidden="true"><b style="--i:5">K</b><b style="--i:6">O</b><b style="--i:7">D</b><b style="--i:8">E</b><b style="--i:9">.</b></span><br>
+              <span class="hl hl-reveal"><span class="ch" aria-hidden="true"><b style="--i:11">B</b><b style="--i:12">A</b><b style="--i:13">C</b><b style="--i:14">A</b><b style="--i:15">,</b></span><span> </span><span class="ch" aria-hidden="true"><b style="--i:16">S</b><b style="--i:17">A</b><b style="--i:18">L</b><b style="--i:19">I</b><b style="--i:20">N</b><b style="--i:21">,</b></span></span><br>
+              <span class="hl hl-reveal hl-delay"><span class="ch" aria-hidden="true"><b style="--i:23">L</b><b style="--i:24">A</b><b style="--i:25">N</b><b style="--i:26">G</b><b style="--i:27">S</b><b style="--i:28">U</b><b style="--i:29">N</b><b style="--i:30">G</b></span><span> </span><span class="ch" aria-hidden="true"><b style="--i:31">J</b><b style="--i:32">A</b><b style="--i:33">L</b><b style="--i:34">A</b><b style="--i:35">N</b><b style="--i:36">.</b></span></span>
+            </h1>
+            <p class="hero-lead">kumpulan scraper, plugin bot, helper, sampe modul siap pakai. cari langsung di sini, intip isi lengkap atau versi raw-nya, lalu salin ke project kamu</p>
+            <form class="hero-search-form" role="search">
+              <label class="fbox hero-fbox">${SVG.search}<input type="search" id="q" value="${esc(qRaw)}" placeholder="cari script, bahasa, atau tag di sini..." aria-label="Cari snippet kode"><button type="button" class="ib" id="q-clear" aria-label="Hapus pencarian" style="display:${state.q ? "" : "none"}">${CLEAR_ICON}</button><kbd class="kbd-hint" aria-hidden="true" style="display:${state.q ? "none" : ""}">/</kbd></label>
+            </form>
+            <div class="iga" style="max-width:420px;margin-top:14px"><button type="button" class="go mg" id="go-all">liat semua kode</button><a class="btn hero-sec mg" href="/request">Request Script</a></div>
+          </div>
+          <aside class="repo-pulse card tl" aria-label="Ringkasan arsip kode">
+            <div class="rp-top"><div><span class="small">Ringkasan Arsip</span><h2>yang lagi rame</h2></div><span class="st free">Live</span></div>
+            <div class="rp-stats" id="rp-stats"><div class="rp-stat"><small>Script</small><b class="tabular">...</b></div><div class="rp-stat"><small>Total Views</small><b class="tabular">...</b></div></div>
+            <div class="rp-langs" id="rp-langs" style="display:none"></div>
+            <div id="rp-latest-slot"></div>
+          </aside>
+        </div>
+      </section>
+    </div>
+    <div class="mq-wrap"><div class="mq-row"><div class="mq" id="mq"><div class="mqt mqt-js" id="mqt" aria-hidden="true">${tickerHtml(fallbackTicker)}</div></div><button type="button" class="mq-toggle" id="mq-toggle" aria-pressed="false" aria-label="Jeda ticker kategori" title="Jeda">${MQ_PAUSE}</button></div></div>
+    <div class="wrap">
+      <section id="katalog" class="catalog-sec" aria-label="Katalog snippet kode">
+        <div class="workbench card">
+          <div class="wb-top"><div><span class="small">Katalog</span><h2 class="catalog-title" id="cat-title">0 Snippet Siap Pakai</h2></div>
+            <div class="wb-controls">
+              <div class="sort-pills" role="group" aria-label="Urutkan snippet"><button type="button" class="${state.sort === "new" ? "on" : ""}" data-sort="new">Terbaru</button><button type="button" class="${state.sort === "pop" ? "on" : ""}" data-sort="pop">Populer</button><button type="button" class="${state.sort === "long" ? "on" : ""}" data-sort="long">Terpanjang</button></div>
+              <div class="sort-pills" role="group" aria-label="Mode tampilan"><button type="button" class="${state.view === "grid" ? "on" : ""}" data-view="grid" aria-label="Tampilan kartu" title="Tampilan kartu"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg></button><button type="button" class="${state.view === "list" ? "on" : ""}" data-view="list" aria-label="Tampilan daftar" title="Tampilan daftar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg></button></div>
+            </div>
+          </div>
+          <div class="cats" id="cats" role="group" aria-label="Filter kategori">${catsButtons(defaultCats, 0)}</div>
+          <div class="wb-subrow">
+            <div class="lgs" id="lgs" role="group" aria-label="Filter bahasa dan akses"><button type="button" class="${state.lang === "all" ? "on" : ""}" data-lang="all">Semua bahasa</button><button type="button" class="${state.access === "open" ? "on" : ""}" data-access="open">Terbuka</button><button type="button" class="${state.access === "locked" ? "on" : ""}" data-access="locked">Terkunci</button></div>
+            <button type="button" class="btn btn-sm btn-outline wb-reset" id="wb-reset" style="display:${isFiltered() ? "" : "none"}">Reset filter</button>
+          </div>
+        </div>
+        <div class="${state.view === "list" ? "snippets-list" : "snippets-grid"}" id="grid">${Array.from({ length: 6 }).map(() => `<div class="skeleton skeleton-card" style="height:340px"></div>`).join("")}</div>
+        <div class="catalog-more" id="more"></div>
+      </section>
+      <p class="foot">Creator ${esc(CFG.owner)}</p>
+    </div>
+  </div></div>`;
+  mount("home", inner, "home");
+
+  const grid = $("#grid"), more = $("#more"), catTitle = $("#cat-title");
+  const qInput = $("#q"), qClear = $("#q-clear"), qKbd = $(".hero-fbox .kbd-hint");
+  const resetBtn = $("#wb-reset"), form = $(".hero-search-form");
+  const scrollKatalog = () => { const k = $("#katalog"); if (k) k.scrollIntoView({ behavior: "smooth", block: "start" }); };
+
+  initHeroFx();
+  initMarquee();
+
   let all;
   try { all = await loadCodes(); } catch (e) {
     if (token !== routeToken) return;
+    cleanupPage();
     mount("home", `<div class="wrap"><div class="empty-state"><h3>Gagal memuat arsip</h3><p>${esc(e.message)}</p></div></div>`, "home");
     return;
   }
   if (token !== routeToken) return;
-  const cats = [...new Set(all.map((s) => s.category))];
+
+  const catMap = new Map();
+  for (const c of defaultCats) catMap.set(c.key, { ...c });
+  for (const s of all) {
+    const raw = String(s.category || "General").trim();
+    const key = raw.toLowerCase();
+    if (!catMap.has(key)) catMap.set(key, { key, label: catLabel(raw), count: 0 });
+    catMap.get(key).count++;
+  }
+  const catStats = [...catMap.values()].sort((a, b) => b.count - a.count);
+  const cats = catStats.map((c) => c.label);
   const langsAll = [...new Set(all.map((s) => s.language))];
   const totalViews = all.reduce((a, s) => a + Number(s.views || 0), 0);
   const latest = all.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
@@ -647,81 +735,37 @@ async function pageHome(token) {
   }
   const topTags = [...tagCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => "#" + t);
   const ticker = []; const seenTicker = new Set();
-  for (const x of [...cats.slice(0, 6), ...topTags]) {
+  for (const x of [...catStats.slice(0, 6).map((c) => c.label), ...topTags]) {
     const raw = String(x).trim(), u = raw.toUpperCase();
     if (raw && !seenTicker.has(u)) { seenTicker.add(u); ticker.push(raw); }
   }
-  if (!ticker.length) ticker.push("SCRAPER", "BOT", "TOOLS", "JAVASCRIPT", "PYTHON", "#SCRIPT");
-  const tickerGroups = [0, 1].map(() => `<div class="mqt-group">${ticker.map((t) => `<span>${esc(t)}<i></i></span>`).join("")}</div>`).join("");
+  if (!ticker.length) ticker.push(...fallbackTicker);
+  const tickerGroups = tickerHtml(ticker);
 
-  const qp = new URLSearchParams(location.search);
-  const qRaw = String(qp.get("q") || qp.get("tag") || "").trim();
-  const state = { cat: "Semua", lang: "all", access: "all", sort: "new", view: "grid", q: qRaw.toLowerCase(), shown: 12 };
   const catParam = qp.get("cat");
-  if (catParam) { const f = cats.find((c) => String(c).toLowerCase() === catParam.toLowerCase()); if (f) state.cat = f; }
+  if (catParam) { const f = catStats.find((c) => c.key === String(catParam).toLowerCase()); if (f) state.cat = f.label; }
   const langParam = (qp.get("lang") || "").toLowerCase();
   if (langParam === "all" || langs.includes(langParam)) state.lang = langParam;
-  const isFiltered = () => !!(state.q.trim() || state.cat !== "Semua" || state.lang !== "all" || state.access !== "all");
-  const catOn = (c) => state.cat !== "Semua" && String(state.cat).toLowerCase() === String(c).toLowerCase();
 
-  const inner = `<div class="page-enter"><div class="home-izz">
-    <div class="wrap">
-      <section class="code-hero" id="top">
-        <div class="fx" aria-hidden="true"><i data-d=".04" class="fx-a"><b></b></i><i data-d=".07" class="fx-b"><b></b></i><i data-d=".05" class="fx-c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"></path></svg></i><i data-d=".03" class="fx-d"><b></b></i></div>
-        <div class="code-hero-grid">
-          <div class="code-hero-l">
-            <span class="pill-izz"><span class="dot-izz" aria-hidden="true"></span><span>kumpulan kode · ${fmtNum(all.length)} script</span></span>
-            <h1 class="d" aria-label="Arsip kode. Baca, salin, langsung jalan.">
-              <span class="ch" aria-hidden="true"><b style="--i:0">A</b><b style="--i:1">R</b><b style="--i:2">S</b><b style="--i:3">I</b><b style="--i:4">P</b></span><span> </span><span class="ch" aria-hidden="true"><b style="--i:5">K</b><b style="--i:6">O</b><b style="--i:7">D</b><b style="--i:8">E</b><b style="--i:9">.</b></span><br>
-              <span class="hl hl-reveal"><span class="ch" aria-hidden="true"><b style="--i:11">B</b><b style="--i:12">A</b><b style="--i:13">C</b><b style="--i:14">A</b><b style="--i:15">,</b></span><span> </span><span class="ch" aria-hidden="true"><b style="--i:16">S</b><b style="--i:17">A</b><b style="--i:18">L</b><b style="--i:19">I</b><b style="--i:20">N</b><b style="--i:21">,</b></span></span><br>
-              <span class="hl hl-reveal hl-delay"><span class="ch" aria-hidden="true"><b style="--i:23">L</b><b style="--i:24">A</b><b style="--i:25">N</b><b style="--i:26">G</b><b style="--i:27">S</b><b style="--i:28">U</b><b style="--i:29">N</b><b style="--i:30">G</b></span><span> </span><span class="ch" aria-hidden="true"><b style="--i:31">J</b><b style="--i:32">A</b><b style="--i:33">L</b><b style="--i:34">A</b><b style="--i:35">N</b><b style="--i:36">.</b></span></span>
-            </h1>
-            <p class="hero-lead">kumpulan scraper, plugin bot, helper, sampe modul siap pakai. cari langsung di sini, intip isi lengkap atau versi raw-nya, lalu salin ke project kamu</p>
-            <form class="hero-search-form" role="search">
-              <label class="fbox hero-fbox">${SVG.search}<input type="search" id="q" value="${esc(qRaw)}" placeholder="cari script, bahasa, atau tag di sini..." aria-label="Cari snippet kode"><button type="button" class="ib" id="q-clear" aria-label="Hapus pencarian" style="display:${state.q ? "" : "none"}">${CLEAR_ICON}</button><kbd class="kbd-hint" aria-hidden="true" style="display:${state.q ? "none" : ""}">/</kbd></label>
-            </form>
-            <div class="iga" style="max-width:420px;margin-top:14px"><button type="button" class="go mg" id="go-all">liat semua kode</button><a class="btn hero-sec mg" href="/request">Request Script</a></div>
-          </div>
-          <aside class="repo-pulse card tl" aria-label="Ringkasan arsip kode">
-            <div class="rp-top"><div><span class="small">Ringkasan Arsip</span><h2>yang lagi rame</h2></div><span class="st free">Live</span></div>
-            <div class="rp-stats"><div class="rp-stat"><small>Script</small><b class="tabular" data-count="${all.length}">0</b></div><div class="rp-stat"><small>Total Views</small><b class="tabular" data-count="${totalViews}">0</b></div></div>
-            <div class="rp-langs"><div class="rp-langs-head"><span class="small">Komposisi Bahasa</span><span class="rp-cat-cnt">${cats.length} kategori</span></div>
-              <div class="lang-bar" aria-hidden="true">${langStats.map((x) => `<span style="width:${x.pct}%;background:${langColor({ language: x.lang })}"></span>`).join("")}</div>
-              <div class="lang-legend">${langStats.map((x) => `<button type="button" class="lang-leg-btn${state.lang === x.lang ? " on" : ""}" data-lang="${esc(x.lang)}"><i aria-hidden="true" style="background:${langColor({ language: x.lang })}"></i><span>${esc(langLabel({ language: x.lang }))}</span><em>${x.pct}%</em></button>`).join("")}</div>
-            </div>
-            ${latest ? `<a class="rp-latest" href="/code/${encodeURIComponent(latest.slug)}"><span class="st out">baru masuk</span><b>${esc(latest.title)}</b><span class="rp-time">${relTime(latest.createdAt)}</span></a>` : ""}
-          </aside>
-        </div>
-      </section>
-    </div>
-    <div class="mq-wrap"><div class="mq-row"><div class="mq" id="mq"><div class="mqt mqt-js" id="mqt">${tickerGroups}</div></div><button type="button" class="mq-toggle" id="mq-toggle" aria-pressed="false" aria-label="Jeda ticker kategori" title="Jeda">${MQ_PAUSE}</button></div></div>
-    <div class="wrap">
-      <section id="katalog" class="catalog-sec" aria-label="Katalog snippet kode">
-        <div class="workbench card">
-          <div class="wb-top"><div><span class="small">Katalog</span><h2 class="catalog-title" id="cat-title">${fmtNum(all.length)} Snippet Siap Pakai</h2></div>
-            <div class="wb-controls">
-              <div class="sort-pills" role="group" aria-label="Urutkan snippet"><button type="button" class="${state.sort === "new" ? "on" : ""}" data-sort="new">Terbaru</button><button type="button" class="${state.sort === "pop" ? "on" : ""}" data-sort="pop">Populer</button><button type="button" class="${state.sort === "long" ? "on" : ""}" data-sort="long">Terpanjang</button></div>
-              <div class="sort-pills" role="group" aria-label="Mode tampilan"><button type="button" class="${state.view === "grid" ? "on" : ""}" data-view="grid" aria-label="Tampilan kartu" title="Tampilan kartu"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg></button><button type="button" class="${state.view === "list" ? "on" : ""}" data-view="list" aria-label="Tampilan daftar" title="Tampilan daftar"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg></button></div>
-            </div>
-          </div>
-          <div class="cats" role="group" aria-label="Filter kategori"><button type="button" class="${state.cat === "Semua" ? "on" : ""}" data-cat="Semua">Semua (${all.length})</button>${cats.map((c) => `<button type="button" class="${catOn(c) ? "on" : ""}" data-cat="${esc(c)}">${esc(c)} (${all.filter((s) => s.category === c).length})</button>`).join("")}</div>
-          <div class="wb-subrow">
-            <div class="lgs" role="group" aria-label="Filter bahasa dan akses"><button type="button" class="${state.lang === "all" ? "on" : ""}" data-lang="all">Semua bahasa</button>${langStats.map((x) => `<button type="button" class="${state.lang === x.lang ? "on" : ""}" data-lang="${esc(x.lang)}">${esc(langLabel({ language: x.lang }))} (${x.count})</button>`).join("")}<button type="button" class="${state.access === "open" ? "on" : ""}" data-access="open">Terbuka</button><button type="button" class="${state.access === "locked" ? "on" : ""}" data-access="locked">Terkunci</button></div>
-            <button type="button" class="btn btn-sm btn-outline wb-reset" id="wb-reset" style="display:${isFiltered() ? "" : "none"}">Reset filter</button>
-          </div>
-        </div>
-        <div class="${state.view === "list" ? "snippets-list" : "snippets-grid"}" id="grid"></div>
-        <div class="catalog-more" id="more"></div>
-      </section>
-      <p class="foot">Creator ${esc(CFG.owner)}</p>
-    </div>
-  </div></div>`;
-  mount("home", inner, "home");
-
-  const grid = $("#grid"), more = $("#more"), catTitle = $("#cat-title");
-  const qInput = $("#q"), qClear = $("#q-clear"), qKbd = $(".hero-fbox .kbd-hint");
-  const resetBtn = $("#wb-reset"), form = $(".hero-search-form");
-  const scrollKatalog = () => { const k = $("#katalog"); if (k) k.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  const pill = $("#hero-pill-text");
+  if (pill) pill.textContent = `kumpulan kode · ${fmtNum(all.length)} script`;
+  const statsEl = $("#rp-stats");
+  if (statsEl) statsEl.innerHTML = `<div class="rp-stat"><small>Script</small><b class="tabular" data-count="${all.length}">0</b></div><div class="rp-stat"><small>Total Views</small><b class="tabular" data-count="${totalViews}">0</b></div>`;
+  const rpLangs = $("#rp-langs");
+  if (rpLangs && langStats.length) {
+    rpLangs.style.display = "";
+    rpLangs.innerHTML = `<div class="rp-langs-head"><span class="small">Komposisi Bahasa</span><span class="rp-cat-cnt">${catStats.length} kategori</span></div>
+      <div class="lang-bar" aria-hidden="true">${langStats.map((x) => `<span style="width:${x.pct}%;background:${langColor({ language: x.lang })}"></span>`).join("")}</div>
+      <div class="lang-legend">${langStats.map((x) => `<button type="button" class="lang-leg-btn${state.lang === x.lang ? " on" : ""}" data-lang="${esc(x.lang)}"><i aria-hidden="true" style="background:${langColor({ language: x.lang })}"></i><span>${esc(langLabel({ language: x.lang }))}</span><em>${x.pct}%</em></button>`).join("")}</div>`;
+  }
+  const latestSlot = $("#rp-latest-slot");
+  if (latestSlot) latestSlot.innerHTML = latest ? `<a class="rp-latest" href="/code/${encodeURIComponent(latest.slug)}"><span class="st out">baru masuk</span><b>${esc(latest.title)}</b><span class="rp-time">${relTime(latest.createdAt)}</span></a>` : "";
+  const mqt = $("#mqt");
+  if (mqt) mqt.innerHTML = tickerGroups;
+  const catsEl = $("#cats");
+  if (catsEl) catsEl.innerHTML = catsButtons(catStats, all.length);
+  const lgsEl = $("#lgs");
+  if (lgsEl) lgsEl.innerHTML = `<button type="button" class="${state.lang === "all" ? "on" : ""}" data-lang="all">Semua bahasa</button>${langStats.map((x) => `<button type="button" class="${state.lang === x.lang ? "on" : ""}" data-lang="${esc(x.lang)}">${esc(langLabel({ language: x.lang }))} (${x.count})</button>`).join("")}<button type="button" class="${state.access === "open" ? "on" : ""}" data-access="open">Terbuka</button><button type="button" class="${state.access === "locked" ? "on" : ""}" data-access="locked">Terkunci</button>`;
 
   function filtered() {
     let list = all.filter((s) => {
@@ -756,13 +800,19 @@ async function pageHome(token) {
     grid.className = state.view === "list" ? "snippets-list" : "snippets-grid";
     grid.innerHTML = list.length
       ? list.slice(0, state.shown).map((s) => state.view === "list" ? listRowHtml(s) : cardHtml(s)).join("")
-      : `<div class="empty-state"><i>${FA("magnifying-glass")}</i><h3>Nggak ada kode yang cocok</h3><p>Coba kata kunci lain atau bersihin filter yang lagi aktif</p></div>`;
+      : `<div class="empty-state"><i>${FA("magnifying-glass")}</i><h3>Nggak ada kode yang cocok</h3><p style="max-width:460px;margin:6px auto 16px">coba kata kunci lain atau bersihin filter yang lagi aktif</p><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><button type="button" class="btn btn-primary btn-sm" id="empty-reset">Reset filter</button><a href="/request" class="btn btn-sm">Request script</a></div></div>`;
     const remaining = list.length - state.shown;
     more.innerHTML = remaining > 0
       ? `<button type="button" class="btn mg" id="more-btn">Muat lebih banyak (${remaining} tersisa)</button>` + (remaining > 12 ? `<button type="button" class="btn btn-outline" id="all-btn">Tampilkan semua</button>` : "")
       : "";
     if ($("#more-btn")) $("#more-btn").onclick = () => { state.shown += 12; render(); };
     if ($("#all-btn")) $("#all-btn").onclick = () => { state.shown = list.length; render(); };
+    const er = $("#empty-reset");
+    if (er) er.onclick = () => {
+      state.q = ""; state.cat = "Semua"; state.lang = "all"; state.access = "all"; state.shown = 12;
+      if (qInput) qInput.value = "";
+      render(); updateControls();
+    };
     bindPreviewCopy(grid, all);
     $$("[data-tag]", grid).forEach((b) => b.onclick = () => {
       state.q = String(b.dataset.tag || "").toLowerCase(); state.shown = 12;
@@ -801,13 +851,12 @@ async function pageHome(token) {
   $("#go-all").onclick = scrollKatalog;
 
   $$(".rp-stat b[data-count]").forEach((el) => runCountUp(el, Number(el.dataset.count)));
-  initHeroFx();
-  initMarquee();
   render();
 }
 
 /* ---------- page: detail ---------- */
 async function pageDetail(slug, token) {
+  mount("home", `<div class="container"><div class="page-enter"><div style="max-width:1000px;margin:0 auto;padding-top:8px"><div style="display:flex;flex-direction:column;gap:16px"><div class="skeleton" style="height:160px"></div><div class="skeleton" style="height:420px"></div></div></div></div></div>`);
   let all;
   try { all = await loadCodes(); } catch (e) {
     if (token !== routeToken) return;
@@ -828,7 +877,7 @@ async function pageDetail(slug, token) {
   const inner = `<div class="container"><div class="page-enter"><div style="max-width:1000px;margin:0 auto;padding-top:8px">
     <div style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
       <a class="btn btn-sm" href="/#katalog">${FA("arrow-left")} Kembali ke Daftar</a>
-      <div style="display:flex;gap:8px;align-items:center"><a class="category-badge" href="/#katalog">${FA("folder-open")}${esc(s.category)}</a><span class="lang-badge">${esc(langLabel(s).toLowerCase())}</span></div>
+      <div style="display:flex;gap:8px;align-items:center"><a class="category-badge" href="/?cat=${encodeURIComponent(catLabel(s.category))}#katalog">${FA("folder-open", "fa-solid", 'style="font-size:var(--font-size-small)"')}${esc(catLabel(s.category))}</a><span class="lang-badge">${esc(s.language || "")}</span>${s.locked ? `<span class="lang-badge" title="Dikunci pakai password">${FA("lock", "fa-solid", 'style="font-size:var(--font-size-small);margin-right:4px"')}Password</span>` : ""}</div>
     </div>
     <div class="detail-head" style="margin-bottom:20px">
       <div class="detail-head-top"><div class="detail-title"><h1 style="font-size:var(--font-size-h2);font-weight:600;line-height:1.3;margin-bottom:8px">${esc(s.title)}</h1></div></div>
@@ -845,17 +894,35 @@ async function pageDetail(slug, token) {
         <button type="button" class="action-btn" id="d-share" title="Salin link halaman kode ini">${FA("share-nodes")}<span>Share</span></button>
       </div>`}
     </div>
+    ${s.description ? `<div class="detail-desc" style="margin-bottom:16px"><i class="fa-solid fa-circle-info"></i><span>${esc(s.description)}</span></div>` : ""}
     ${(s.tags || []).length ? `<div class="detail-tags" style="margin-bottom:16px"><div class="tags-row">${s.tags.map((t) => `<span class="tag-pill">#${esc(t)}</span>`).join("")}</div></div>` : ""}
-    ${s.description ? `<p class="detail-desc" style="margin-bottom:16px">${esc(s.description)}</p>` : ""}
-    <div style="margin-bottom:32px">
-      ${isLocked ? `<div class="empty-state"><i>${FA("lock")}</i><h3>Kode ini dikunci</h3><p>Butuh password buat membukanya.</p></div>`
-        : viewerHtml({ code: s.code || "", language: s.language, filename: fileName, maxHeight: "680px", showTabs: true, showStatus: true, showActions: true })}
-    </div>
+    ${isLocked ? `<form class="card-form" id="lock-form" style="max-width:460px;margin:8px auto 32px;padding:24px;text-align:center">
+      <i class="fa-solid fa-lock" style="font-size:var(--font-size-h2);color:var(--green);margin-bottom:8px"></i>
+      <h3 style="margin-bottom:4px">Kode ini dikunci</h3>
+      <p style="color:var(--text-muted);font-size:var(--font-size-body);margin-bottom:12px">Masukin password buat ngeliat isi kodenya.</p>
+      <div class="form-group" style="margin-bottom:12px"><input type="password" id="lock-pass" placeholder="Password" autocomplete="off" maxlength="64"></div>
+      <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+        <button type="submit" class="btn btn-primary" id="lock-submit">${FA("lock-open")} Buka kode</button>
+        <button type="button" class="btn btn-secondary" id="lock-share">${FA("share-nodes")} Salin link</button>
+      </div>
+    </form>` : `<div style="margin-bottom:32px">
+      ${viewerHtml({ code: s.code || "", language: s.language, filename: fileName, maxHeight: "680px", showTabs: true, showStatus: true, showActions: true })}
+    </div>`}
   </div></div></div>`;
   mount("home", inner);
 
   const root = $("[data-vs-root]");
   if (root) bindViewer(root, s.code || "", fileName, () => window.open("/code/" + encodeURIComponent(s.slug) + "/raw", "_blank"));
+  if (isLocked) {
+    const lockForm = $("#lock-form"), lockShare = $("#lock-share");
+    if (lockForm) lockForm.onsubmit = (e) => {
+      e.preventDefault();
+      const pass = ($("#lock-pass") && $("#lock-pass").value || "").trim();
+      if (!pass) { toast("Isi passwordnya dulu ya", "error"); return; }
+      toast("Kode terkunci ini nggak bisa dibuka di arsip statis", "error");
+    };
+    if (lockShare) lockShare.onclick = () => copyText(location.origin + "/code/" + encodeURIComponent(s.slug), "Link kodenya udah disalin!");
+  }
   if (!isLocked) {
     const copyBtn = $("#d-copy"), copyLabel = $("#d-copy-label"), copySw = $("#d-copy .ic-swap");
     let copyTimer = null;

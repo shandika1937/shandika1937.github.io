@@ -109,7 +109,8 @@
   }
 
   let raf = 0;
-  function frame() {
+  function frame(now) {
+    const tNow = typeof now === "number" ? now : performance.now();
     const dark = isDark();
     const colBx = dark ? "244,244,245" : "10,10,10";
     const colAmb = dark ? "#f4f4f5" : "#0a0a0a";
@@ -152,15 +153,15 @@
       smoothV += (dv - smoothV) * .14;
       for (const p of parts) {
         const dx = p.x - mx, dy = p.y - my, d2 = dx * dx + dy * dy;
-        const d = Math.sqrt(d2) || 1;
-        if (d < 134) {
+        if (d2 < 18000) {
+          const d = Math.sqrt(d2) || 1;
           const f = (1 - d / 134) * 1.4;
           p.vx += dx / d * f; p.vy += dy / d * f;
         }
-        p.vx += .012 * Math.sin(d / 1400 + p.ph) + .01 * smoothV * p.z * Math.sin(3 * p.ph);
+        p.vx += .012 * Math.sin(tNow / 1400 + p.ph) + .01 * smoothV * p.z * Math.sin(3 * p.ph);
         p.vy += -(.045 * smoothV) * p.z;
         p.vx *= .94; p.vy *= .93;
-        p.x += p.vx + .28 * Math.sin(d / 1800 + p.ph);
+        p.x += p.vx + .28 * Math.sin(tNow / 1800 + p.ph);
         p.y += p.vy + p.v;
         p.r += p.w + .004 * smoothV * p.z;
         if (p.y > H + 24) { p.y = -24; p.x = Math.random() * W; }
